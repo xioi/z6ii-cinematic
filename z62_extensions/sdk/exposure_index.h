@@ -131,6 +131,8 @@ static inline void z62_ei_update(void)
 {
     z62_u32 step=z62_ei_active_step();
     z62_u32 factor=step ? z62_ei_gain_q12[step-1u] : Z62_EI_GAIN_Q12_ONE;
+    /* Avoid idle gain-register reads. Keep the one-time restore path. */
+    if(factor==Z62_EI_GAIN_Q12_ONE && !z62_ei_state_applied) return;
     z62_u32 current[4];
     z62_ei_read_gains(current);
     z62_u32 valid=z62_ei_gains_valid(current);
