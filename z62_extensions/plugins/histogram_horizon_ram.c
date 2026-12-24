@@ -88,9 +88,8 @@ static u32 native_sampling_allowed(void)
            !CALL(0x1062352d,u32,void)();
 }
 
-static u32 active_photo_output(void)
+static u32 active_live_output(void)
 {
-    if (WORD(SHOOTING_MODE)!=0) return 0;
     u32 scene=BYTE(DISPLAY_SCENE);
     u32 outputs=WORD(ACTIVE_OUTPUT_BITS)&7u;
     if (scene==LCD_SCENE && (outputs&LCD_OUTPUT)) return LCD_OUTPUT;
@@ -99,6 +98,11 @@ static u32 active_photo_output(void)
     if (scene==EVF_SCENE && outputs==EVF_OUTPUT &&
         CALL(0x10634b9b,u32,void)()==EVF_OUTPUT) return EVF_OUTPUT;
     return 0;
+}
+
+static u32 active_photo_output(void)
+{
+    return WORD(SHOOTING_MODE)==0 ? active_live_output() : 0;
 }
 
 static u32 display_work_pending(void)
@@ -119,9 +123,6 @@ static void layout_histogram(void)
     CALL(0x10525c35,void,u32)(HISTOGRAM_WIDGET);
 }
 
-#ifdef Z62_FOCAL_LENGTH
-#include "focal_length.h"
-#endif
 
 static u32 histogram_masks_match(void)
 {
@@ -282,9 +283,6 @@ static u32 gui_update(u32 a,u32 b,u32 c,u32 d)
     if (hide) set_histogram_masks(0);
 #endif
     u32 result=original(a,b,c,d);
-#ifdef Z62_FOCAL_LENGTH
-    focal_update(output_before&7u);
-#endif
 #ifdef Z62_PHOTO_ZEBRA
     z62_photo_zebra_update();
 #endif

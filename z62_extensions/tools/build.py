@@ -164,10 +164,12 @@ def main():
                         help='capture video UI geometry and image angles to Z62UI.BIN (diagnostic)')
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
+    parser.add_argument('--focal-length', action='store_true',
+                        help='Add native focal length display and its setup switch')
     args = parser.parse_args()
-    if args.battery_percent:
+    if args.battery_percent or args.focal_length:
         if args.no_module_config or args.raw_menu_test or args.menu_page_diag or args.focus_probe:
-            parser.error('--battery-percent requires the normal module configuration')
+            parser.error('--battery-percent / --focal-length require the normal module configuration')
         args.portrait = True
         args.portrait_live_invalidate_probe_hook = True
     if args.write_latency_bench and (args.write_bench or args.write_bench_4k24 or args.write_zrv_bench):
@@ -282,6 +284,7 @@ def main():
                          evf=args.evf, movie=args.movie,
                          video_rotation=args.video_rotation,
                          battery_percent=args.battery_percent,
+                         focal_length=args.focal_length,
                          waveform=args.waveform,
                          raw12_video=args.raw12_video, raw_menu_test=args.raw_menu_test,
                          raw12_video_source_trace=args.raw12_video_source_trace,
@@ -419,6 +422,8 @@ def main():
 
     if args.battery_percent:
         defines.append('Z62_BATTERY_PERCENT=1')
+    if args.focal_length:
+        defines.append('Z62_FOCAL_LENGTH=1')
     image, report = build_native(source, defines)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)

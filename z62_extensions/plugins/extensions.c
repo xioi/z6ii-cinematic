@@ -63,7 +63,12 @@
 #else
 #define Z62_BATTERY_ROWS 0
 #endif
-#define Z62_MENU_EXTRA_ROWS ((Z62_WITH_WAVEFORM ? 4 : 2) + (Z62_RAW12_VIDEO ? 1 : 0) + Z62_BATTERY_ROWS)
+#ifdef Z62_FOCAL_LENGTH
+#define Z62_FOCAL_ROWS 1
+#else
+#define Z62_FOCAL_ROWS 0
+#endif
+#define Z62_MENU_EXTRA_ROWS ((Z62_WITH_WAVEFORM ? 4 : 2) + (Z62_RAW12_VIDEO ? 1 : 0) + Z62_BATTERY_ROWS + Z62_FOCAL_ROWS)
 #endif
 #if Z62_WITH_MOVIE
 #include "movie_limit.h"

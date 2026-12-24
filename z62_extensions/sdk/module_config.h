@@ -13,7 +13,7 @@
 #endif
 #define MODULE_CONFIG_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
-#if Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM || defined(Z62_BATTERY_PERCENT))
+#if Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM || defined(Z62_BATTERY_PERCENT) || defined(Z62_FOCAL_LENGTH))
 #include "native_menu.h"
 #endif
 #if Z62_RAW12_VIDEO
@@ -22,7 +22,12 @@
 #if Z62_RAW12_VIDEO && Z62_WITH_MODULE_CONFIG
 #define MODULE_CONFIG_RAW_MENU_ROW (Z62_WITH_LOADED_INDICATOR ? 1u : 0u)
 #define MODULE_CONFIG_RAW_OFF_SLOT 15u
+#if defined(Z62_FOCAL_LENGTH) && defined(Z62_BATTERY_PERCENT)
+/* The seventh root row occupies label 6 in the full build. */
+#define MODULE_CONFIG_RAW_VOLUME_SLOT 38u
+#else
 #define MODULE_CONFIG_RAW_VOLUME_SLOT 6u
+#endif
 #define MODULE_CONFIG_RAW_MOV_SLOT 7u
 #define MODULE_CONFIG_RAW_VOLUME_AUTO_SLOT 9u
 #define MODULE_CONFIG_RAW_VOLUME_A_SLOT 23u
@@ -68,6 +73,43 @@ static z62_u32 battery_open(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
     z62_menu_set_label(37,"On");
     battery_page.selected=battery_enabled();
     return z62_native_menu_show(&battery_page);
+}
+#endif
+#ifdef Z62_FOCAL_LENGTH
+#define FOCAL_CONFIG_KEY 0x464f4331u /* FOC1 */
+static z62_u32 focal_on, focal_row;
+static struct z62_native_menu focal_page;
+
+static z62_u32 focal_enabled(void)
+{
+    return __atomic_load_n(&focal_on,__ATOMIC_ACQUIRE);
+}
+
+static z62_u32 focal_apply(z62_u32 enabled)
+{
+    if(z62_user_config_set(FOCAL_CONFIG_KEY,enabled)!=Z62_USER_CONFIG_OK) return 1;
+    __atomic_store_n(&focal_on,enabled,__ATOMIC_RELEASE);
+    z62_menu_update_row_value(&module_config_menu,focal_row,enabled ? 0xd2u : 0xd1u);
+    return 0;
+}
+
+static z62_u32 focal_off_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return focal_apply(0); }
+static z62_u32 focal_on_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return focal_apply(1); }
+
+static const struct z62_native_menu_item focal_items[]={
+    {Z62_MENU_SLOT+15u,0x2f93u,focal_off_select,0u},
+    {Z62_MENU_SLOT+37u,0x2f94u,focal_on_select,0u}
+};
+
+static z62_u32 focal_open(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{
+    (void)a;(void)b;(void)c;(void)d;
+    z62_menu_set_label(15,"Off");
+    z62_menu_set_label(37,"On");
+    focal_page.selected=focal_enabled();
+    return z62_native_menu_show(&focal_page);
 }
 #endif
 #if Z62_RAW12_VIDEO
@@ -519,6 +561,13 @@ static void module_config_worker(void *ignored)
             }
             __atomic_store_n(&battery_on,z62_user_config_get(BATTERY_CONFIG_KEY,0)==1,__ATOMIC_RELEASE);
 #endif
+#ifdef Z62_FOCAL_LENGTH
+            if(!focal_page.ready && z62_native_menu_prepare(&focal_page,0,focal_items,2)) {
+                MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
+                continue;
+            }
+            __atomic_store_n(&focal_on,z62_user_config_get(FOCAL_CONFIG_KEY,0)==1,__ATOMIC_RELEASE);
+#endif
             struct z62_menu_row rows[Z62_MENU_EXTRA_ROWS];
             z62_u32 count=0;
 #if Z62_WITH_LOADED_INDICATOR
@@ -540,6 +589,10 @@ static void module_config_worker(void *ignored)
 #ifdef Z62_BATTERY_PERCENT
             battery_row=count;
             rows[count++]=(struct z62_menu_row){"Battery percent",battery_open,battery_enabled()?0xd2u:0xd1u,0u};
+#endif
+#ifdef Z62_FOCAL_LENGTH
+            focal_row=count;
+            rows[count++]=(struct z62_menu_row){"Focal length",focal_open,focal_enabled()?0xd2u:0xd1u,0u};
 #endif
             if(!z62_menu_prepare_rows(&module_config_menu,rows,count)) {
                 z62_menu_publish_rows(&module_config_menu,count);
