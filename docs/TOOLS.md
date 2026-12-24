@@ -17,7 +17,7 @@
 | `z62_extensions/tools/apply_address_map.py` | 本项目（提交 `2f66d30`） | 把审核过的映射写入源码副本并生成报告 |
 | `z62_extensions/tools/build_host.py` | 本项目；`--dual` 双端逻辑移植自 `JKWTCN/z7ii-extensions`（MIT） | 给原厂主模块打补丁并追加加载器 host |
 | `z62_extensions/tools/build_slave.py` | 移植自 `JKWTCN/z7ii-extensions` 的 `tools/build_slave.py` 并适配 Z6II（MIT） | 给原厂副模块打补丁并追加副端加载器 host |
-| `z62_extensions/host/slave_*.{c,S,h}`、`z62_extensions/host/dual_host.h`、`z62_extensions/sdk/slave*.h` | 移植自 `JKWTCN/z7ii-extensions`（MIT；许可见 `z62_extensions/host/LICENSE.z7ii-extensions`，Copyright 2026 JKWTCN） | 双 EXPEED 6 副端加载、共享窗口传输与 peer 邮箱 |
+| `z62_extensions/host/slave_*.{c,S,h}`、`z62_extensions/host/dual_host.h`、`z62_extensions/sdk/slave*.h`（开发接口见[双 EXPEED 6 开发指南](dual-e6.md)） | 移植自 `JKWTCN/z7ii-extensions`（MIT；许可见 `z62_extensions/host/LICENSE.z7ii-extensions`，Copyright 2026 JKWTCN） | 双 EXPEED 6 副端加载、共享窗口传输与 peer 邮箱 |
 | `z62_extensions/tools/build_package.py` | 本项目；调用 `decrypt_firmware.py` / `repack_firmware.py` | 从官方更新包重建带签名的加载器升级包；`--dual` 同时改主、副模块 |
 | `tools/qemu_module_image.py` | 本项目（提交 `da0ce94`） | 将 `Z62APP.BIN` 重定位为 qemu-expeed 可加载的 RAM 镜像 |
 | `tools/build_loader_firmware.py` | 本项目（提交 `026bdad`） | 用固定内置 host 和容器参数生成加载器升级包，不需要 K8 |

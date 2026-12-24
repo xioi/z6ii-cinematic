@@ -328,9 +328,9 @@ artifacts/eg1850_mas_01700_loader.bin      # 更新包内的主模块，不是�
 
 报告中的 `roundtrip_verified: true` 只代表容器回读验证通过；`camera_verified` 仍为 `false`，不能用构建报告替代真机测试。
 
-### 实验：双端加载器升级包
+### 双端加载器升级包（已由社区测试者真机验证）
 
-第二颗 EXPEED 6 的双端加载仍在实验阶段。`--dual` 会同时修改主模块 `eg1850_mas_` 和副模块 `eg1850_sla_`，让主端在加载完 SD 模块后按槽位发送 `Z62SLV.BIN`：
+第二颗 EXPEED 6 的双端加载已由社区测试者验证成功；开发接口、副核模块写法与通信规则见[双 EXPEED 6（副核）开发指南](dual-e6.md)。`--dual` 会同时修改主模块 `eg1850_mas_` 和副模块 `eg1850_sla_`，让主端在加载完 SD 模块后按槽位发送 `Z62SLV.BIN`：
 
 ```sh
 python z62_extensions/tools/build_package.py \
@@ -347,7 +347,7 @@ python z62_extensions/tools/module.py z62_extensions/plugins/slave_probe.c \
   --slave --output artifacts/dual-e6-v1/Z62SLV.BIN
 ```
 
-双端地址映射、副端内存差异和模拟验证见[研究笔记](research-notes.md)。该路径尚未真机验证，不能替代固定单端加载器。
+双端地址映射、副端内存差异和模拟验证见[研究笔记](research-notes.md)。该路径已由社区测试者验证；普通单端加载器仍是默认稳定发布路径。
 
 ### 可选：单独构建加载器主模块
 
