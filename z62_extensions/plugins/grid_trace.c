@@ -195,7 +195,7 @@ static void capture(u32 channel,void *message,u32 mode,u32 immediate)
             grid_probe.desc_count=slot+1;
         }
         GRID_SET(style_at_last,style);
-        if(!style || style>Z62_GRID_STYLE_MAX) GRID_MARK(xform_off);
+        if(!style || !grid_style_valid(style)) GRID_MARK(xform_off);
         else if(done) GRID_MARK(xform_ok);
         else GRID_MARK(xform_invalid);
 #else
@@ -246,7 +246,7 @@ u32 grid_secondary(void *message,u32 a,u32 b,u32 c)
 
 z62_u32 grid_apply(z62_u32 style)
 {
-    if(style>Z62_GRID_STYLE_MAX) return 1;
+    if(!grid_style_valid(style)) return 1;
     z62_grid_settings_save(style);
     return 0;
 }
@@ -264,9 +264,9 @@ static void grid_restore_style(void)
     GRID_SET(native_prop,native_grid);
 #endif
     selected_style=native_grid==1 ? Z62_GRID_FOUR : Z62_GRID_OFF;
-    if(z62_config_current.grid_style<=Z62_GRID_STYLE_MAX)
+    if(grid_style_valid(z62_config_current.grid_style))
         grid_saved_style=z62_config_current.grid_style;
-    if(selected_style && grid_saved_style>=Z62_GRID_FOUR && grid_saved_style<=Z62_GRID_STYLE_MAX)
+    if(selected_style && grid_saved_style>=Z62_GRID_FOUR && grid_style_valid(grid_saved_style))
         selected_style=grid_saved_style;
 }
 

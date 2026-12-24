@@ -127,8 +127,14 @@ def main():
                         help='restrict write-bench output to a volume (default: latency/4K24 tries A then B, standard tries B then A)')
     parser.add_argument('--focus-probe', action='store_true',
                         help='enable focus diagnostics; implies --portrait')
+    parser.add_argument('--export-log', action='store_true',
+                        help='add manual diagnostic log export to the setup menu')
+    parser.add_argument('--menu-locale', action='store_true',
+                        help='localize active extension menus (experimental Z6II C 1.70)')
     parser.add_argument('--grid', action='store_true',
                         help='rewrite the native framing-grid page into a style selector and draw the grid overlay')
+    parser.add_argument('--grid-diagonal', action='store_true',
+                        help='add 4x4 + X on the rear LCD (requires --grid --waveform)')
     parser.add_argument('--grid-2x2', action='store_true',
                         help='add the 2x2 style to the grid page (5 rows; requires --grid)')
     parser.add_argument('--grid-qemu-test', action='store_true',
@@ -141,7 +147,7 @@ def main():
                         help='QEMU diagnostic baseline: force the native grid OFF at install so a screendump diff isolates the grid layer (requires --grid --grid-probe)')
     parser.add_argument('--grid-direct-style', type=int, default=None, metavar='N',
                         help='style constant forced by --grid-direct-test for the style sweep '
-                             '(0=off 1=4x4 2=3x3 3=golden 4=2x2; default 1; requires --grid-direct-test)')
+                             '(0=off 1=4x4 2=3x3 3=golden 4=2x2 5=4x4+X; default 1; requires --grid-direct-test)')
     parser.add_argument('--output', type=Path, default=Path('artifacts/Z62APP.BIN'),
                         help='module output path (default: %(default)s)')
     parser.add_argument('--menu-page-diag', action='store_true',
@@ -164,10 +170,12 @@ def main():
                         help='capture video UI geometry and image angles to Z62UI.BIN (diagnostic)')
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
+    parser.add_argument('--focal-length', action='store_true',
+                        help='Add native focal length display and its setup switch')
     args = parser.parse_args()
-    if args.battery_percent:
+    if args.battery_percent or args.focal_length:
         if args.no_module_config or args.raw_menu_test or args.menu_page_diag or args.focus_probe:
-            parser.error('--battery-percent requires the normal module configuration')
+            parser.error('--battery-percent / --focal-length require the normal module configuration')
         args.portrait = True
         args.portrait_live_invalidate_probe_hook = True
     if args.write_latency_bench and (args.write_bench or args.write_bench_4k24 or args.write_zrv_bench):
@@ -184,6 +192,8 @@ def main():
         args.portrait_popup_diag = True
     if args.portrait_popup_diag and not (args.raw12_video and args.portrait_live_invalidate_probe_hook):
         parser.error('--portrait-popup-diag requires RAW video and the live invalidation probe')
+    if args.grid_diagonal and not (args.grid and args.waveform):
+        parser.error('--grid-diagonal requires --grid and --waveform')
     if args.grid_2x2 and not args.grid:
         parser.error('--grid-2x2 requires --grid')
     if args.grid_qemu_test and not args.grid:
@@ -198,8 +208,10 @@ def main():
         parser.error('--grid-direct-test and --grid-direct-off are mutually exclusive')
     if args.grid_direct_style is not None and not args.grid_direct_test:
         parser.error('--grid-direct-style requires --grid-direct-test')
-    if args.grid_direct_style is not None and not 0 <= args.grid_direct_style <= 4:
-        parser.error('--grid-direct-style must be 0..4 (off/4x4/3x3/golden/2x2)')
+    if args.grid_direct_style is not None and not 0 <= args.grid_direct_style <= 5:
+        parser.error('--grid-direct-style must be 0..5')
+    if args.grid_direct_style == 5 and not args.grid_diagonal:
+        parser.error('style 5 requires --grid-diagonal')
 
     if not (args.portrait or args.evf or args.movie or args.video_rotation or args.waveform or args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.write_zrv_bench_video or args.write_zrv_bench_direct or args.focus_probe or args.raw12_video or args.raw12_standby_probe or args.raw_menu_test or args.grid or args.menu_page_diag or args.menu_snapshot_diag or args.menu_sdk_test or not args.no_module_config):
         parser.error('select at least one feature')
@@ -282,6 +294,7 @@ def main():
                          evf=args.evf, movie=args.movie,
                          video_rotation=args.video_rotation,
                          battery_percent=args.battery_percent,
+                         focal_length=args.focal_length,
                          waveform=args.waveform,
                          raw12_video=args.raw12_video, raw_menu_test=args.raw_menu_test,
                          raw12_video_source_trace=args.raw12_video_source_trace,
@@ -419,6 +432,23 @@ def main():
 
     if args.battery_percent:
         defines.append('Z62_BATTERY_PERCENT=1')
+    if args.focal_length:
+        defines.append('Z62_FOCAL_LENGTH=1')
+    if args.grid_diagonal:
+        defines.append('Z62_GRID_DIAGONAL=1')
+        configuration['grid_diagonal'] = True
+    if args.export_log:
+        if (not module_config_enabled or args.menu_page_diag or args.raw_menu_test or args.focus_probe):
+            parser.error('--export-log requires the normal module configuration menu')
+        defines.append('Z62_EXPORT_LOG=1')
+        configuration['export_log'] = True
+    if args.menu_locale:
+        setup_labels = module_config_enabled and (args.battery_percent or args.focal_length
+                                                   or args.raw12_video or args.raw_menu_test or args.waveform)
+        if not (args.grid or args.export_log or setup_labels):
+            parser.error('--menu-locale requires a supported menu (grid, battery, focal, RAW, waveform or export log)')
+        defines.append('Z62_WITH_MENU_LOCALE=1')
+        configuration['menu_locale'] = True
     image, report = build_native(source, defines)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)

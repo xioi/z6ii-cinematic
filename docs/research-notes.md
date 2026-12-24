@@ -2529,3 +2529,92 @@ python3 z62_extensions/tools/build_package.py \
 **SD 卡 RAW 录制 0KB 定位：direct write 接口仅在小卡 CFB 卷验证，B(SD) 卷改用文件服务（2026-12-23，构建/测试通过，待真机验证）。** 测试者使用 0.7.0 发布包（`bdde5537…`）、关闭 timecode、繁体中文、SD 卡（exFAT、约 400GB 剩余）录制 RAW，得到 0KB `Z62Vxxx.ZRV` 和 0KB `RVSxxx.BIN`。0.7.0 与后续 PR、TC、语言均无关；发布包启用 `--raw12-video-direct-write`，`raw12_export_write()` 对 A/B 卷都调用直接写接口 `0x104739c9`，而该接口此前只有 CFexpress A 卷验证记录；SD 卷上文件可由文件服务 `0x105c1897` 创建，但直接写 header 失败，随后同一路径写 RVS 诊断也失败，造成两个 0 字节文件。修复：增加 `raw12_export_direct_enabled`，`rv_open_unique()` 在 A 卷打开时启用 direct write、B(SD) 卷改为文件服务写 `0x105c17e5`；`rv_start_diag_write()` 按尝试卷设置该标志，RVS 也跟随卷选择写路径；`rv_source_trace_write()` 同步按 `rv_open_volume` 设置。全功能修复包 `artifacts/sd-direct-fix-full/Z62APP.BIN`，SHA-256 `7a9de4a6997963132c44a151edafc4f500b0b0644ec82a51df5293528a528019`；19 项 Python 测试通过、`git diff --check` 无输出。**待真机验证：** 让 SD 卡测试者刷该包或已构建的文件服务测试包 `artifacts/isolate-fileservice-write/Z62APP.BIN`，确认 B 卷 ZRV/RVS 不再 0KB；SD 卷 1080p60 仍可能因带宽不足丢帧，需要按 SD 实际速度评估 1080p24/30p。确认后再同步发布包。
 
 **SD 卷 RAW 写入修复真机验证与发布包同步（2026-12-23）。** 用户反馈 SD 卡测试者使用修复包后 RAW 录制正常，确认 B(SD) 卷改用文件服务写解决 0KB ZRV/RVS 问题。已从包含 `74f8056` 的最新 master 重建全功能包并同步 `release/Z62APP.BIN`、`release/Z62APP.BIN.json`、`sd/` 及 `docs/raw-video.md` 发布哈希：`release/Z62APP.BIN` 90,292 字节，SHA-256 `7a9de4a6997963132c44a151edafc4f500b0b0644ec82a51df5293528a528019`。19 项 Python 测试通过，`git diff --check` 无输出。
+
+## Z6II C 1.70 焦距显示
+
+[使用与限制](focal-length.md)。参考 JKWTCN/z7ii-extensions v0.41.0 的 focal_length（MIT）。本地 ../analysis/out/ 下 z72_eg1840_mas_01700 与 eg1850_mas_01700 的 SHA-256 依次为 478caf02dba41fa9144c0c4b6e1a051dc556d40e51a79a308bdd1169efb9dbbe、bb83613121f843d65101da936d942acdc513d86dbd3abc26259d0d870d03f5d4。以 0x10020000 为文件基址，Python 3.15.3、Capstone 5.0.7 Thumb 模式按下列入口反汇编。
+
+**静态证据。** Z7 查询跳板 0x10634176 单独按前缀无法唯一匹配。Z6 0x106373ca 同样跳到 0x10100490，0x104d1b46 与 0x104d1b68 分别以 0x2014 和 0x2001 调用，后一处又乘 10。Z6 的 0x1094e9c8 指向 0x1052aee3，0x1094f8bc 指向 0xc1821400。0x1052aee2 取快照 +0x37c，0x1052af48 起访问第 60 项、描述符 +0x2c、控制块 +1 和 +0x24；除 10 后调用 0x103fc844 格式化，写对象 +0x40 为 0x2ed，调用 0x105260de，在 0x1052af8a 调用 0x105268d4 提交 19/60/0 和样式 1 或 0x2f8。控件布局沿用直方图的 0x10557d4b、0x10557d17、0x10525c35。0x10525b1c 的页面排除和 0x10554cfe 的刷新判定按同源函数映射，未逐个真机验证。
+
+**推断与取舍。** 类型 1/3、十分之一毫米、零值保持、全一无效及 +0x31c/+0x370 双标志沿用 Z7 语义，待电子镜头、转接环及电动变焦镜头实测。只在原厂取景刷新后核对文字，不移植 Z7 的内联提交拦截；仍需观察原厂重绘是否引起闪动。配置 FOC1 默认关。全组合根菜单第七行占用 255+6，因此将 RAW 卷标签改至 255+38。需实机确认两菜单文字、保存与重启。
+
+**测试。** z62-module-build，Clang 18.1.3，单项见功能文档，组合沿用 battery-percent.md 第二条命令加 --focal-length 并输出 artifacts/focal-full/Z62APP.BIN。单项 20456 字节 3aeb88b91b107219b696cc552bd03052beb4b1e218a3b778da24e7c1a04176bc，组合 87964 字节 b621c974c95382dbaf25724d2657959be36471c1b6937993b287d50878ab95e8。不启用时与 battery-sync-full 哈希相同。按 tests/test_focal_length.c 文件头命令运行主机模拟，检查刷新、共享文本被改写、切换输出、录像、断开和 PZ 让位。构建镜像缺 numpy，改用 qemu-expeed-app 运行 python3 -m unittest discover -s tests，19 项通过。
+
+在 qemu-expeed-app 内运行 python3 tests/check_focal_qemu.py /work/qemu-expeed focal1，预置 RAM 配置，18/22/26/29/32/36 秒的原始快照在 ../qemu-expeed/out/focal1。描述符 +0x28 为 1，+0x2c 为 0xc18213d0，菜单已安装，GUI 持续更新，29/32 秒录像状态为 2。模拟器未提供有效镜头，类型、模块保存的对象与焦距均为零。此测试不覆盖实卡。
+
+**模拟读数。** 仅在 artifacts/focal-sim 的单项源码副本中，以类型 1、照片 350 和视频 245 替代两次镜头查询。首次脚本因编译优化移除 sampled_focal 符号而停止，去掉对应采样后重跑，见 ../qemu-expeed/out/focal3。控件对象 0xc1fc45fc，18 秒值 350、可见，DISP 后 22 秒隐藏，26/29/32 秒值 245、可见。停录后 36 秒值仍为 245，控制块前两字节 01 00，处于隐藏状态。尚不能区分原厂刷新中途、页面掩码和持续隐藏，需实机检查停录恢复和闪动。此处只检验内存状态，未核对屏幕像素，未将模拟输入编入交付件。
+
+**真机反馈。** 用户确认 Z6II 焦距显示真机测试通过。未提供测试文件哈希或逐场景记录，尚不能单独确认停录恢复、EVF、转接环、电动变焦及与新版网格组合的表现。
+
+<a id="locale-c170"></a>
+
+### Z6II C 1.70 统一菜单本地化
+
+基线 d3e816f，主镜像 eg1850_mas_01700 SHA-256 为 bb83613121f843d65101da936d942acdc513d86dbd3abc26259d0d870d03f5d4。[构建与复测](menu-localization.md)。原有 portrait 菜单路径未启用，旧 menu_locale.h 的三组指针不能用于本机。参考 MIT 项目 JKWTCN/z7ii-extensions 的 feature_labels.c 偏移扩展方式，保留原文及末偏移，从 0x9e5 分配新 ID。仅用模块 BSS 和三段紧凑 UTF-16 文本，不调用堆分配。
+
+直接证据来自 0x10637c44 附近的初始化常量、固件静态表和模拟器快照。C 1.70 文本、样式、索引、属性地址依次为 0x116c1ffc、0x11081940、0x116c1f6c、0x116c208c。字体、大小、组、类别地址依次为 0x10c10bbc、0x10c10c1c、0x1094c048、0x1094c090。安装前检查原厂表指针。语言 8/9 使用简繁中文，其他槽共享英文。
+
+Clang 18.1.3，运行 tests/check_menu_locale.py 加全功能模块路径。六个子集及全功能版均通过三语文本检查。全功能参数沿用工作区 EI-test/flags.json 的 20_full，增加 --menu-locale 后 96156 B，BSS 795344 B，SHA-256 为 777403891693f47150416fa4489bf66ad417362de12e5425c46d6460b4aae4bd。关闭时 91516 B，BSS 329104 B，与原 20_full 哈希一致。此分支未引入独立的 EI 启动修复，未更新 release。
+
+首次网格单项 QEMU 运行未得到快照，具体原因未确认。组合复测仅在 RAM 中预置配置已加载，排除卡读写。qemu-expeed 虚拟 14 s 装入，15 s 调用返回，22 s 采样。artifacts/locale/combo 原始模块 SHA-256 为 d3f4486d2c3c4dcd5dec343aafb1685c72fbeb1589fc8ed516534b4584deee55。tests/check_menu_locale_qemu.py 核对 36 组原厂偏移和属性、原厂样式、180 个译文、补充字形映射及轮廓范围、网格/电量/焦距行和开关通过。未证明真机字形渲染、语言切换、持久化、启动稳定性或 RAW 及波形菜单运行效果。
+
+<a id="export-log-c170"></a>
+
+### Z6II C 1.70 手动导出日志 DG1
+
+用户反馈上一版本地化全功能版真机通过，未提供逐场景或哈希记录。工作区上一版 full-ei 的 SHA-256 为 d452efc05d52f5ebc2ad7574bc85b692195e60ca732204d7473f9b9e8b7947cf。3c26c66 保留 70632a2 的 EI 空闲保护。DG1 只增加 --export-log，关掉该选项重建与上一版逐字节相同。Clang 18.1.3，构建参数为 `--portrait --portrait-live-invalidate-probe-hook --battery-percent --focal-length --grid --waveform --movie --video-rotation --raw12-video --raw12-video-source-trace --raw12-video-queue-trace --raw12-video-direct-write --raw12-video-mxic-test --raw12-video-mxic-window --raw12-video-advance2 --raw12-hook-priority 8 --raw12-card-priority 10 --raw12-card-core 2 --raw12-video-hash-accept --opengate --opengate-mov --menu-locale --export-log`。artifacts/locale/log/full/Z62APP.BIN 100580 B，SHA-256 为 04ff66e69bc4b3508486bcd514164a869369c5accc164f56b8b7700bb1a566ec。
+
+参考 JKWTCN/z7ii-extensions 的 diagnostics/export.c 和 glyphs.h。固件镜像同上节。出、导、日、記、錄分别用源镜像的 128、235、91、322、547 字节轮廓比对本机镜像，每段仅匹配一处，位置 0x10a01555、0x10a034d3、0x10a1c4f0、0x109a6c9c、0x109c97e7。匯、志为上游 OFL 子集。附加设定行不用槽 262，以免覆盖 RAW 的 MOV 选择。英文回退和状态用 297、298。文件服务沿用 user_config.h 和 menu_snapshot_diag.h。仅查询返回 0x043a0084 才新建。打开、写入、关闭均检查结果，短写亦判失败。检查与创建分开，无法保证外部同时创建同名文件时的原子性。
+
+qemu-expeed 的组合版和全功能版分别位于 artifacts/locale/log 和 artifacts/locale/logfull。各自的 combo/Z62APP.BIN 用 tools/qemu_module_image.py 转换，仅在测试 RAM 预置 z62_user_config_state=2，跳过模拟环境启动读卡。scripts/emu/make_sd_image.py 创建临时 FAT32 卡，mcopy 写入模块及内容为 existing 加换行的 Z62DG000.LOG。虚拟 14 s 加载，15 s 调入口，17/20 s 分别用 --late-call 调清单中 log_request，22 s 采集模块和字体根，结束后 mcopy 取回日志。运行 `python3 tests/check_menu_locale_qemu.py artifacts/locale/logfull ../analysis/out/eg1850_mas_01700`。两次都保留 000，生成 001、002，均含 [end]。全功能版每份 668 B，状态 A:002，36 组共 576 个标签、字体索引、菜单行和开关检查通过。直接调用回调未覆盖按键、画面重绘、真实双卡和录像。tests/test_export_log.c 模拟无卡、录像、查询异常、写失败、编号回绕和占满。21 项 Python、3 项 C、8 种本地化组合通过。
+
+[使用说明](export-log.md)。ABI 1 不提供加载卡和宿主修订号。模块卡为导出时按 B/A 查询推断。对焦数据仅是绘制候选项，未移植 Z7II 私有的主副异常记录接口。DG1 未经真机验证。
+
+### 待修复 RAW-001 · 1080p 12-bit RAW 单录出现丢帧
+
+**状态：待排查，尚未修复。** 2026-12-23，Z6II C 1.70，Z62-L10N-DG1。真机日志 Z62DG002.LOG 和 Z62DG003.LOG 均完整导出，后者记录了实际录像数据。
+
+- Z62DG003.LOG（16:35:43）记录 1920×1080、12-bit、仅 RAW、Open Gate 关闭、EI 第 7 档。produced=2076，written=2076，dropped=4，按 4 / (2076 + 4) 估算丢帧率约 0.192%。dma_fail=0，error=0，stop_cause=1（正常停录）。
+- 采集成功与写入计数相等。单份日志无法确定丢帧发生时点或根因，实际帧率和录像时长未知。elapsed_ms 是模块运行时间。
+- 后续对照同次录像的 ZRV 帧号和 RST 源帧、队列记录（如有），区分源帧跳号、采集检查失败与写卡拥堵。按相同设置复测，核对帧连续性、丢帧计数和音画同步。
+
+### 待修复 RAW-002 · 真机录像时屏幕闪烁
+
+**高优先级，待排查。** 用户反馈 Z6II 真机录制时屏幕闪烁。闪烁发生在哪块屏幕、是否影响录制文件，以及与死机的先后顺序均未确认。与 RAW-003 同次反馈，单独跟踪。
+
+### 待修复 RAW-003 · 真机录像时死机
+
+**阻断性故障，尚未修复。** 用户反馈录制时相机死机。有录制中断和文件未完整写入的风险。DG1 暂不建议用于重要拍摄。尚无证据表明与 RAW-001 丢帧或此前开机连按快门死机同源。
+
+#### RAW-002、RAW-003 共用的真机记录
+
+- 2026-12-23 16:42:38（文件修改时间），Z62DG004.LOG，685 字节，SHA-256 为 8bd2b8a9285d7c61943f5ee9cd431be11b42b1a533d1e65c79b11c5e2c3877bf。机身 Z6II C 1.70，模块 Z62-L10N-DG1，日志以 [end] 结束。
+- 导出时模块运行 8.908 秒，RAW 开启，抑制 MOV，Open Gate 关闭，EI 第 7 档。波形图、3:1 辅助线、4×4 网格、电量和焦距显示已启用。电量 42%，焦距 50 mm。以上为导出时设置，故障瞬间的状态未确认。
+- 宽、高、位深、采集、写入、丢帧、DMA 失败、停录原因和错误码均为 0。DG1 不保留跨重启崩溃记录。无法确认本次导出是否在重启后，不能据此排除故障，也不能沿用 DG003 的分辨率和帧数。
+- 后续优先排查死机。若有同次录制的 ZRV、RST，核对末帧与写卡队列，再分组检查显示叠加和录像路径。分别验收屏幕稳定性、相机响应与文件完整性。
+
+### Z6II C 1.70 取景网格 4x4 + X（真机待测）
+
+以 8410f8f 的 DG1 为代码基线，增加 --grid-diagonal，需 --grid --waveform。沿用后屏画幅辅助线的矩形绘制与刷新流程。保留原厂 4×4 线描述符，新增样式 5，不复用 2×2 的 4。每轮绘制 480 或 404 个两行高的矩形，左右对称，统一刷新。EVF 不画对角线，实际负载、残影、DISP 和录像稳定性仍需真机验证，未处理 RAW-001 至 RAW-003。
+
+Clang 18.1.3，artifacts/locale/diagonal 下 full 为 DG1 全参数加 --grid-diagonal，101036 B，SHA-256 77ef63906b71dc3e4702c21af9084f951baca07d1218c32c96e99d410ae15e23。ui 使用 --grid --waveform --menu-locale --export-log --grid-diagonal，17776 B。另构建纯网格、原 2×2、带 2×2 的六行版、关闭新开关的 DG1 版，后者与基线逐字节一致。六行版仅构建，布局字 0x1188280c 在本机主镜像读数为 6，标签槽 249 待验证。tests/test_grid_diagonal.c 在 Linux 上用 clang -O2 -Iz62_extensions/sdk 分别指定 -DZ62_GRID_2X2=0 和 1，两次均通过。首次测试中模拟尺寸及时间变量与局部变量重名，改用 mock_size、mock_time 后检查通过。
+
+沿用 DG1 的 QEMU 组合验证流程与主镜像。仅对测试 RAM 预置已加载状态、配置标记和样式 5，14.5 秒调用原生网格开关 0x106ce181，15 秒调用模块，22 秒额外采集 0xc18509a4 起 24 字节为 page.bin。首次输出目录不可写，另建 artifacts/locale/diagcheck 后重跑。python3 tests/check_menu_locale_qemu.py artifacts/locale/diagcheck ../analysis/out/eg1850_mas_01700 验证五行布局、样式回调、内存恢复、576 条翻译和日志写卡通过。Z62DG002.LOG 为 grid_style=5。不能据此确认卡配置持久化或实际画面效果。
+
+### 4×4 + X 后屏细线版
+
+根据用户反馈，取消每段对角线左右各 1 像素的扩展。每两行的单条斜线从约 5 像素横向覆盖降为 3 像素（照片和 Open Gate），普通视频从 5–6 降为 3–4。保持绘制次数、原厂横竖线和画幅辅助线不变。tests/test_grid_diagonal.c 两种配置均通过，新增断言检查两条斜线像素总数 2880。沿用上版参数，输出在 artifacts/locale/thin，关闭新样式后仍与 DG1 一致。后屏细线视觉效果待真机确认。
+
+### 4×4 + X 抗锯齿与图标残留（Z6II C 1.70）
+
+用户反馈细线版锯齿明显，关闭后图标上残留线条。旧实现用两行高的矩形并在 UI 层用透明矩形擦除，可能破坏重叠的图标。改用 Open Gate 已识别的 720×480 ARGB 辅助层，按列对相邻两行分配透明度，四象限镜像。仅改写零像素，按位记录归属，撤除前比对原绘制值。图层指针与 UI 重叠或尺寸异常时不写。独立的画幅辅助线保持原有逻辑。
+
+沿用前述 C 1.70 主镜像及构建参数。Clang 18.1.3，artifacts/locale/aa/full SHA-256 2fedf8f420706d083860b0a5cc3ab5e2655f89ca8033174bad6ac91073555ebc，ui 为 4c76fa96466eb9bed159156a33619fc1f18dabcd00ee72414c0ffd820c3b8ac8。控制版与 DG1 一致。tests/test_grid_diagonal.c 两种组合验证透明度、裁切、图标隔离、保留原有像素与重绘内容、连续切换 20 次。其余 8 组语言裁剪检查通过。
+
+qemu-expeed 测试全功能参数追加 --grid-qemu-test，配置在内存，虚拟 15 s 加载，16/20 s 直接调用 z62_grid_menu_four_x 和 z62_grid_menu_off。0xc181d3ac 和 0xc181d3b0 分别指向 0xd045f200 与 0xd0b09600。15.5、18、22 s 采样后者 1382400 字节到 artifacts/locale/aa 的 pre.bin、on.bin、off.bin。原始 2396 个非零边框像素均保留，新增 2864 个像素，关闭后与原始数据完全相同。验证仅限模拟器辅助层与离线测试，真机合成、显示切换和残留待测，未处理录像闪烁与死机。
+
+**真机反馈（cd71cb9）**　用户确认 4×4 + X 抗锯齿与图标残留修正版通过真机测试。未注明使用全功能版还是独立取景版，也未逐项说明测试场景。RAW-001 丢帧、RAW-002 录像闪屏和 RAW-003 录像死机仍待排查。
+
+### 12-bit 1080p60 RAW 真机复验
+
+用户再次确认 12-bit 1080p60 RAW 录制可用。本次未注明构建版本、存储卡、录制时长或是否同时录制 MOV。RAW-001 丢帧、RAW-002 录像闪屏和 RAW-003 录像死机仍待排查。

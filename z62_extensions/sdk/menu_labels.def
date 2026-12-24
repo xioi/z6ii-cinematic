@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: MIT
+ * Stable checklist number, key, English, Simplified Chinese, Traditional Chinese.
+ * Reserved titles are source-only. Move a row under its build guard when wiring it.
+ * Extra rows use the same number for options or 00 for shared/Z6II labels. */
+#ifdef Z62_CATALOG_ALL
+LABEL(01,BIRD,"Bird AF","鸟类 AF","鳥類 AF")
+LABEL(02,PEOPLE,"Enhanced face detection","增强人脸识别","加強臉部偵測")
+LABEL(03,SHIELD,"Subject shielding","主体识别 AF 防遮挡","主體辨識 AF 防遮擋")
+LABEL(04,AIRCRAFT,"Aircraft AF","飞机 AF","飛機 AF")
+LABEL(05,VEHICLE,"Vehicle AF","车辆 AF","車輛 AF")
+LABEL(06,WIDE,"Custom wide-area AF","自定义宽区域 AF","自訂廣闊區域 AF")
+LABEL(07,TRACK,"Subject tracking","主体跟踪","主體追蹤")
+LABEL(08,REACQUIRE,"Subject reacquisition","遮挡后找回主体","遮擋後重新追蹤主體")
+LABEL(09,AFC,"AF-C feedback","AF-C 合焦反馈","AF-C 對焦回饋")
+LABEL(10,USB,"USB external detection","USB 外接识别","USB 外接辨識")
+LABEL(11,PRECAP,"Pre-capture","预拍摄","預拍攝")
+LABEL(12,COUNTDOWN,"Exposure countdown","肩屏长曝光倒计时","肩屏長時間曝光倒數")
+LABEL(13,TRAP,"Focus trap","陷阱对焦","陷阱對焦")
+LABEL(14,AUTO_CAPTURE,"Auto capture","自动拍摄","自動拍攝")
+LABEL(15,SHIFT,"Pixel shift shooting","像素变化拍摄","像素變化拍攝")
+LABEL(16,LUT,"Photo 3D LUT","照片 3D LUT","相片 3D LUT")
+LABEL(17,FILM,"Film simulation","胶片模拟","底片模擬")
+LABEL(18,COLOR,"Flexible color","风味灵活颜色","彈性色彩")
+LABEL(19,SOUND,"Silent shutter sound","静音拍摄快门声音","靜音拍攝快門聲音")
+LABEL(20,REFERENCE,"Composition reference","构图辅助","構圖輔助")
+LABEL(21,AREA,"Viewfinder area","取景区域","取景區域")
+LABEL(22,STAR,"Starlight view","星光视图","星光視圖")
+LABEL(23,HIGHLIGHTS,"Photo shooting highlights","照片拍摄加亮显示","相片拍攝加亮顯示")
+LABEL(24,HORIZON_HIST,"Histogram and horizon","曝光图表与水平仪","曝光圖表與水平儀")
+LABEL(25,HORIZON,"Horizon style","水平仪样式","水平儀樣式")
+LABEL(26,GRID,"Framing grid","取景网格","構圖網格")
+LABEL(27,PORTRAIT,"Auto rotate info","自动旋转信息显示","自動旋轉資訊顯示")
+LABEL(28,DISP,"Custom DISP pages","自定义 DISP 页面","自訂 DISP 頁面")
+LABEL(30,DISTANCE,"Manual focus distance","手动对焦距离","手動對焦距離")
+LABEL(31,NON_CPU,"Non-CPU focus assist","非 CPU 镜头合焦辅助","非 CPU 鏡頭對焦輔助")
+LABEL(33,STATUS,"Shooting status icons","照片拍摄状态图标","相片拍攝狀態圖示")
+LABEL(34,OPEN_GATE,"Open Gate video","Open Gate 视频","Open Gate 影片")
+LABEL(36,SLOW,"Movie slow shutter","视频慢门","影片慢快門")
+LABEL(37,LIMIT,"Remove recording limit","解除录像时长限制","解除錄影時間限制")
+LABEL(38,BITRATE,"Movie bitrate","视频码率","影片位元率")
+LABEL(39,ORIENTATION,"Auto movie orientation","视频自动方向","影片自動方向")
+LABEL(40,BUTTONS,"Custom controls (f2)","照片 f2 按钮自定义","相片 f2 按鍵自訂")
+LABEL(41,AF_SWITCH,"Quick AF-area switch","AF 区域快捷切换","AF 區域快速切換")
+LABEL(42,ISO_TAP,"Double-tap ISO","双击 ISO 快捷切换","按兩下 ISO 快速切換")
+LABEL(43,MY_MENU,"My Menu","我的菜单","我的選單")
+LABEL(44,USER,"U1/U2/U3 extensions","U1/U2/U3 扩展设置","U1/U2/U3 擴充設定")
+LABEL(45,SCREENSHOT,"Screenshot","屏幕截图","螢幕截圖")
+LABEL(46,HELP,"Menu help and values","菜单帮助与数值显示","選單說明與數值顯示")
+LABEL(47,LOCALE,"Menu localization","菜单本地化","選單在地化")
+LABEL(49,INVERT,"Inverted playback","倒置照片回放","倒置相片重播")
+LABEL(50,GROUP,"Burst group playback","连拍分组回放","連拍分組重播")
+LABEL(51,FILTER,"Filtered playback","筛选的播放","篩選重播")
+LABEL(52,GALLERY,"Browser gallery","浏览器相册","瀏覽器相簿")
+LABEL(53,FTP,"FTP upload","FTP 上传","FTP 上傳")
+LABEL(54,WIFI,"Wi-Fi settings","Wi-Fi 设置","Wi-Fi 設定")
+#endif
+#if defined(Z62_CATALOG_ALL) || defined(Z62_FOCAL_LENGTH)
+LABEL(29,FOCAL,"Focal length","焦距显示","焦距顯示")
+#endif
+#if defined(Z62_CATALOG_ALL) || defined(Z62_BATTERY_PERCENT)
+LABEL(32,BATTERY,"Battery percent","电量百分比显示","電量百分比顯示")
+#endif
+#if defined(Z62_CATALOG_ALL) || (Z62_WITH_MODULE_CONFIG && Z62_RAW12_VIDEO)
+LABEL(35,RAW,"RAW video recording","RAW 视频录制","RAW 影片錄製")
+LABEL(00,EI,"Exposure index","曝光指数","曝光指數")
+LABEL(00,CARD_AUTO,"ZRV card: Auto","ZRV 存储卡：自动","ZRV 記憶卡：自動")
+LABEL(00,CARD_A,"ZRV card: A (CFB)","ZRV 存储卡：A (CFB)","ZRV 記憶卡：A (CFB)")
+LABEL(00,CARD_B,"ZRV card: B (SD)","ZRV 存储卡：B (SD)","ZRV 記憶卡：B (SD)")
+LABEL(00,MOV_OFF,"Suppress MOV: Off","停用 MOV：关闭","停用 MOV：關閉")
+LABEL(00,MOV_ON,"Suppress MOV: On","停用 MOV：开启","停用 MOV：開啟")
+LABEL(00,AUTO,"Auto","自动","自動")
+#endif
+#if defined(Z62_CATALOG_ALL) || (Z62_WITH_MODULE_CONFIG && Z62_WITH_WAVEFORM)
+LABEL(00,HIST,"Histogram display","直方图显示","直方圖顯示")
+LABEL(00,GUIDE,"Framing guide","画幅辅助线","畫幅輔助線")
+#endif
+#if defined(Z62_CATALOG_ALL) || Z62_WITH_GRID
+LABEL(00,GOLDEN,"Golden ratio","黄金分割","黃金分割")
+#endif
+#if defined(Z62_CATALOG_ALL) || defined(Z62_BATTERY_PERCENT) || defined(Z62_FOCAL_LENGTH) || (Z62_WITH_MODULE_CONFIG && Z62_RAW12_VIDEO)
+LABEL(00,ON,"On","开启","開啟")
+#endif
+#if defined(Z62_CATALOG_ALL) || Z62_WITH_GRID || defined(Z62_BATTERY_PERCENT) || defined(Z62_FOCAL_LENGTH) || (Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM))
+LABEL(00,OFF,"Off","关闭","關閉")
+#endif
+#if defined(Z62_CATALOG_ALL) || Z62_EXPORT_LOG
+LABEL(48,LOG,"Export log","导出日志","匯出記錄")
+#endif

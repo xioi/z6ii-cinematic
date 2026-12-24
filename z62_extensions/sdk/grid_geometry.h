@@ -22,7 +22,7 @@ z62_u32 grid_transform(void *descriptor,z62_u32 style)
 {
     unsigned char *p=descriptor;
     unsigned short *v=descriptor;
-    if(style==Z62_GRID_OFF || style>Z62_GRID_STYLE_MAX) return 0;
+    if(style==Z62_GRID_OFF || !grid_style_valid(style)) return 0;
     z62_u32 x=v[0x14/2], y=v[0x22/2];
     z62_u32 right=v[0x18/2], bottom=v[0x26/2];
     if(right<=x || bottom<=y || v[0x1a/2]<v[0x16/2] || v[0x24/2]<v[0x20/2]) return 0;
@@ -31,7 +31,7 @@ z62_u32 grid_transform(void *descriptor,z62_u32 style)
     z62_u32 vertical_thickness=v[0x24/2]-v[0x20/2];
     if(width<8 || height<8) return 0;
     z62_u32 first_x,first_y,step_x,step_y,lines;
-    if(style==Z62_GRID_FOUR) {
+    if(style==Z62_GRID_FOUR || style==Z62_GRID_FOUR_X) {
         first_x=((width+4)/8)*2;
         first_y=((height+4)/8)*2;
         step_x=first_x; step_y=first_y; lines=3;

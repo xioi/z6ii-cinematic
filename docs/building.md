@@ -73,8 +73,12 @@ llvm-nm --version
 | --- | --- | --- |
 | `--portrait` | LCD 拍摄信息、触控和已适配菜单的竖屏路径 | 无 |
 | `--evf` | 实验性 EVF 竖屏拍摄信息 | 自动启用 `--portrait` |
+| `--export-log` | [导出日志](export-log.md)，手动生成 Z62DGnnn.LOG | 使用正常设定菜单，可搭配 `--menu-locale` |
+| `--menu-locale` | [统一菜单本地化](menu-localization.md)，实验选项 | 默认关闭，需启用网格、电量、焦距、RAW 菜单、导出日志或波形菜单之一 |
+| `--focal-length` | [焦距显示](focal-length.md)，沿用原厂焦距控件 | 自动启用取景刷新回调，需保留模块配置菜单。Focal length 默认 Off |
 | `--battery-percent` | 后屏[电量百分比](battery-percent.md)，跟随原厂电池图层显隐 | 自动启用竖屏刷新回调，需保留模块配置菜单。Battery percent 默认 Off |
 | `--waveform` | 照片和视频模式的 LCD [实时亮度波形图](waveform.md)；照片和视频模式另含[画幅辅助线](framing-guide.md)（1:1、4:3、2:1、2.35:1、3:1） | 保留默认配置菜单，以便切换 HIST / WAVE 与 Framing guide |
+| `--grid-diagonal` | [4×4 加对角线](grid-guide.md)，后屏实验功能 | 需同时启用 `--grid --waveform`，用户反馈抗锯齿版真机通过 |
 | `--grid` | 把原生[取景网格](grid-guide.md)页改写为样式选择器（Off/4x4/3x3/Golden ratio，`--grid-2x2` 追加 2×2 行）并在实时取景叠加网格线 | 无，可独立构建；QEMU 不合成叠加层；真机验证已通过（2026-12-22，见[研究笔记](research-notes.md)） |
 | `--movie` | 实验性普通录像时长扩展 | 无，可独立构建 |
 | `--video-rotation` | 普通内录 MOV/MP4 开档锁姿并写入视频轨方向矩阵 | 无，可独立构建 |

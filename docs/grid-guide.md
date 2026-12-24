@@ -6,6 +6,14 @@
 
 本功能与[画幅辅助线](framing-guide.md)（`--waveform` 的 Framing guide）相互独立：画幅辅助线自绘裁切参考框，取景网格改写原厂页面与原生画线通道；两者可同时使用。取景网格**不裁切照片、MOV/MP4 或 ZRV RAW 文件，也不改变文件的画幅或元数据**。
 
+## 4×4 加对角线（实验）
+
+含 `--grid --waveform --grid-diagonal` 的模块在原有 `4x4` 后增加 `4x4 + X`。选中后按 OK，原厂四等分网格上叠加两条从画面四角穿过中心的对角线。单选 `4x4` 可恢复纯网格。无需另开画幅辅助线，也可以和裁切参考框同时使用。样式编号 5 沿用原有配置保存机制。
+
+抗锯齿测试版将斜线写入独立辅助线层的透明像素，按覆盖率分配透明度。退出时仅清除仍与绘制值一致的自有像素。图层不可用时不画斜线。
+
+对角线仅适用于 720×480 后屏实时取景。照片与 Open Gate 使用全屏，普通视频使用居中的 720×404 区域。EVF 保留普通 4×4。用户反馈抗锯齿与图标残留修正版已通过真机测试，具体构建和各模式覆盖范围未确认。DG1 的录像闪屏和死机仍待排查，请先在照片模式验证。
+
 ## 菜单与使用步骤
 
 1. 安装含 `--grid` 的模块。已安装相同加载器的相机只需更新卡根目录的 `Z62APP.BIN`。
@@ -49,12 +57,13 @@
 | 参数 | 说明 |
 | --- | --- |
 | `--grid` | 启用取景网格功能 |
+| `--grid-diagonal` | 增加 4×4 加对角线（需 `--grid --waveform`） |
 | `--grid-2x2` | 追加 2×2 第五行（需 `--grid`） |
 | `--grid-qemu-test` | QEMU 隔离测试：跳过卡配置 I/O，仅内存（需 `--grid`） |
 | `--grid-probe` | QEMU 采集路径诊断计数（需 `--grid`） |
 | `--grid-direct-test` | 绕过菜单直接开启原生网格的诊断（需 `--grid --grid-probe`） |
 | `--grid-direct-off` | 强制关闭原生网格的诊断基线，与 `--grid-direct-test` 互斥（需 `--grid --grid-probe`） |
-| `--grid-direct-style N` | `--grid-direct-test` 强制的样式（0=off 1=4x4 2=3x3 3=golden 4=2x2；需 `--grid-direct-test`） |
+| `--grid-direct-style N` | `--grid-direct-test` 强制的样式（0=off 1=4x4 2=3x3 3=golden 4=2x2 5=4x4+X；需 `--grid-direct-test`） |
 
 详见[构建说明](building.md)。
 
@@ -63,6 +72,8 @@
 # English
 
 [中文](#取景网格) | **English** | [Back to home](../README.en.md)
+
+**Experimental 4x4 + X.** Build with `--grid --waveform --grid-diagonal`. Select `4x4 + X` beside `4x4` and press OK. Style 5 retains the native grid and draws corner-to-corner diagonals on the rear LCD, independently of the framing guide. Photos and Open Gate use 720×480. Standard video uses the centered 720×404 region. The experimental antialiased lines use transparent pixels on a separate guide plane. If the plane is unavailable the lines are skipped. The EVF keeps the plain grid. The user reported a successful camera test of the antialiasing and icon cleanup fix. The specific build and modes tested were not identified. Test in photo mode first as DG1 recording flicker and freezes remain unresolved.
 
 # Framing grid
 
@@ -113,11 +124,12 @@ The geometry rewrite is performed by `grid_transform` in `grid_geometry.h`: it i
 | Parameter | Description |
 | --- | --- |
 | `--grid` | Enable the framing-grid feature |
+| `--grid-diagonal` | Add 4x4 + X (requires `--grid --waveform`) |
 | `--grid-2x2` | Add the 2x2 fifth row (requires `--grid`) |
 | `--grid-qemu-test` | Isolated QEMU test: skip card config I/O, memory only (requires `--grid`) |
 | `--grid-probe` | QEMU capture-path diagnostic counters (requires `--grid`) |
 | `--grid-direct-test` | Diagnostic that bypasses the menu and enables the native grid directly (requires `--grid --grid-probe`) |
 | `--grid-direct-off` | Diagnostic baseline forcing the native grid OFF, mutually exclusive with `--grid-direct-test` (requires `--grid --grid-probe`) |
-| `--grid-direct-style N` | Style forced by `--grid-direct-test` (0=off 1=4x4 2=3x3 3=golden 4=2x2; requires `--grid-direct-test`) |
+| `--grid-direct-style N` | Style forced by `--grid-direct-test` (0=off 1=4x4 2=3x3 3=golden 4=2x2 5=4x4+X; requires `--grid-direct-test`) |
 
 See the [building guide](building.md) for details.

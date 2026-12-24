@@ -57,13 +57,21 @@
 #ifndef Z62_RAW12_VIDEO
 #define Z62_RAW12_VIDEO 0
 #endif
+#ifndef Z62_EXPORT_LOG
+#define Z62_EXPORT_LOG 0
+#endif
 #ifndef Z62_MENU_EXTRA_ROWS
 #ifdef Z62_BATTERY_PERCENT
 #define Z62_BATTERY_ROWS 1
 #else
 #define Z62_BATTERY_ROWS 0
 #endif
-#define Z62_MENU_EXTRA_ROWS ((Z62_WITH_WAVEFORM ? 4 : 2) + (Z62_RAW12_VIDEO ? 1 : 0) + Z62_BATTERY_ROWS)
+#ifdef Z62_FOCAL_LENGTH
+#define Z62_FOCAL_ROWS 1
+#else
+#define Z62_FOCAL_ROWS 0
+#endif
+#define Z62_MENU_EXTRA_ROWS ((Z62_WITH_WAVEFORM ? 4 : 2) + (Z62_RAW12_VIDEO ? 1 : 0) + Z62_BATTERY_ROWS + Z62_FOCAL_ROWS + Z62_EXPORT_LOG)
 #endif
 #if Z62_WITH_MOVIE
 #include "movie_limit.h"
@@ -79,6 +87,9 @@ static void portrait_popup_export_step(void);
 #endif
 #if Z62_WITH_RAW12_HOOK_ONLY
 #include "raw12_hook_only.h"
+#endif
+#if Z62_WITH_MENU_LOCALE
+#include "feature_labels.h"
 #endif
 #include "module_config.h"
 #if Z62_MENU_SDK_TEST
@@ -98,13 +109,23 @@ static void portrait_popup_export_step(void);
 #include "grid_trace.c"
 #endif
 
+#if Z62_EXPORT_LOG
+#include "export_log.h"
+#endif
+
 z62_u32 z62_main(const struct z62_api *api)
 {
     if (!api || api->abi!=Z62_ABI || api->target!=Z62_TARGET) return 1;
 #if Z62_WITH_GRID
     if (!grid_ready(api) || !z62_grid_menu_ready()) return 5;
 #endif
+#if Z62_EXPORT_LOG
+    log_start_ms=log_now();
+#endif
     z62_user_config_load();
+#if Z62_EXPORT_LOG
+    log_config_ms=log_now()-log_start_ms;
+#endif
 #if Z62_WITH_MOVIE
     if (!movie_limit_ready()) return 2;
 #endif
@@ -122,11 +143,15 @@ z62_u32 z62_main(const struct z62_api *api)
         return result;
     }
 #endif
+#if Z62_WITH_MENU_LOCALE
+    z62_labels_install();
+#endif
 #if Z62_WITH_GRID
-    /* Z62_PORTRAIT_NO_MENU compiles out the portrait-menu locale path, so
-     * golden_text stays 0 and the golden-ratio row keeps its dynamic ASCII
-     * label ("Golden ratio") -- the original port's non-localized fallback. */
+#if Z62_WITH_MENU_LOCALE
+    grid_install(z62_labels_ready ? Z62_LABEL_GOLDEN : 0);
+#else
     grid_install(0);
+#endif
 #endif
 #if Z62_WITH_WAVEFORM
 #if Z62_WITH_PORTRAIT && !Z62_PORTRAIT_NO_HOOKS && !Z62_PORTRAIT_LIVE_HOOK && (Z62_PORTRAIT_LIVE_PROBE_HOOK || Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK)

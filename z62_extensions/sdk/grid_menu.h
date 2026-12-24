@@ -2,13 +2,19 @@
 #ifndef Z62_GRID_MENU_H
 #define Z62_GRID_MENU_H
 #include "z62.h"
+#ifndef Z62_GRID_2X2
+#define Z62_GRID_2X2 0
+#endif
+#ifndef Z62_GRID_DIAGONAL
+#define Z62_GRID_DIAGONAL 0
+#endif
 
 /* C 1.70 native framing-grid page. This storage remains live until power-off.
  *
  * The stock page is a two-row On/Off radio (row labels are stock text IDs
  * 0x264/0x265 under title ID 0x707, layout word 2 at 0x118827bc, header[5]
- * 0x20002). publish() replaces it with a 4-row (or 5-row with 2x2) style
- * selector whose labels are dynamic ASCII pool slots 250..254.
+ * 0x20002). publish() replaces it with a 4 to 6 row style
+ * selector whose labels are dynamic ASCII pool slots 249..254.
  *
  * Runtime-verified constants (QEMU C 1.70 + static cross-check, see
  * docs/research-notes.md "阶段 1 QEMU 动态验证"):
@@ -23,7 +29,8 @@ enum {
     Z62_GRID_FOUR = 1,
     Z62_GRID_THIRDS = 2,
     Z62_GRID_GOLDEN = 3,
-    Z62_GRID_TWO = 4
+    Z62_GRID_TWO = 4,
+    Z62_GRID_FOUR_X = 5
 };
 
 /* Provided by the module: return zero only after applying the requested style. */
@@ -47,20 +54,47 @@ extern volatile struct z62_grid_pick_probe grid_pick_probe;
 #endif
 extern z62_u32 grid_apply(z62_u32 style);
 
-#if Z62_GRID_2X2
-#define Z62_GRID_STYLE_MAX Z62_GRID_TWO
+#if Z62_GRID_DIAGONAL && Z62_GRID_2X2
+#define Z62_GRID_MENU_ROWS 6u
+#define Z62_GRID_MENU_LAYOUT 0x1188280cu
+#elif Z62_GRID_DIAGONAL || Z62_GRID_2X2
 #define Z62_GRID_MENU_ROWS 5u
-#define Z62_GRID_MENU_LAYOUT 0x118827fcu /* row-count word == 5 */
-static const unsigned char z62_grid_style_order[Z62_GRID_MENU_ROWS]={
-    Z62_GRID_OFF,Z62_GRID_TWO,Z62_GRID_THIRDS,Z62_GRID_FOUR,Z62_GRID_GOLDEN
-};
+#define Z62_GRID_MENU_LAYOUT 0x118827fcu
+#else
+#define Z62_GRID_MENU_ROWS 4u
+#define Z62_GRID_MENU_LAYOUT 0x118827ecu
+#endif
+#if Z62_GRID_DIAGONAL
+#define Z62_GRID_STYLE_MAX Z62_GRID_FOUR_X
+#elif Z62_GRID_2X2
+#define Z62_GRID_STYLE_MAX Z62_GRID_TWO
 #else
 #define Z62_GRID_STYLE_MAX Z62_GRID_GOLDEN
-#define Z62_GRID_MENU_ROWS 4u
-#define Z62_GRID_MENU_LAYOUT 0x118827ecu /* row-count word == 4 */
+#endif
+
+static inline int grid_style_valid(z62_u32 style)
+{
+    return style<=Z62_GRID_STYLE_MAX && (Z62_GRID_2X2 || style!=Z62_GRID_TWO);
+}
+
+#if Z62_GRID_2X2 || Z62_GRID_DIAGONAL
+static const unsigned char z62_grid_style_order[Z62_GRID_MENU_ROWS]={
+#if Z62_GRID_2X2
+    Z62_GRID_OFF,Z62_GRID_TWO,Z62_GRID_THIRDS,Z62_GRID_FOUR,
+#else
+    Z62_GRID_OFF,Z62_GRID_FOUR,
+#endif
+#if Z62_GRID_DIAGONAL
+    Z62_GRID_FOUR_X,
+#endif
+#if !Z62_GRID_2X2
+    Z62_GRID_THIRDS,
+#endif
+    Z62_GRID_GOLDEN
+};
 #endif
 #define Z62_GRID_MENU_EVENTS 17u
-#define Z62_GRID_MENU_SLOT 250u /* menu.h reserves 255/256 for setup rows. */
+#define Z62_GRID_MENU_SLOT (Z62_GRID_MENU_ROWS==6u ? 249u : 250u) /* menu.h reserves 255/256 for setup rows. */
 #define Z62_GRID_MENU_ID 0x2ff8u
 
 typedef z62_u32 (*z62_grid_menu_fn)(z62_u32,z62_u32,z62_u32,z62_u32);
@@ -125,11 +159,16 @@ static z62_u32 z62_grid_menu_two(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 { return z62_grid_menu_pick(Z62_GRID_TWO,a,b,c,d); }
 #endif
 
+#if Z62_GRID_DIAGONAL
+static z62_u32 z62_grid_menu_four_x(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ return z62_grid_menu_pick(Z62_GRID_FOUR_X,a,b,c,d); }
+#endif
+
 static z62_u32 z62_grid_menu_init(z62_u32 page,z62_u32 b,z62_u32 c,z62_u32 d)
 {
     (void)b; (void)c; (void)d;
     z62_u32 row=selected_style;
-#if Z62_GRID_2X2
+#if Z62_GRID_2X2 || Z62_GRID_DIAGONAL
     z62_u32 style=row;
     for(row=0;row<Z62_GRID_MENU_ROWS && z62_grid_style_order[row]!=style;++row) {}
     if(row==Z62_GRID_MENU_ROWS) row=0;
@@ -167,27 +206,38 @@ static z62_u32 z62_grid_menu_ready(void)
 /* Publish only after all components have passed their compatibility checks. */
 static void z62_grid_menu_publish(z62_u32 golden_text)
 {
-    const char *labels[Z62_GRID_MENU_ROWS]={
+    const char *labels[Z62_GRID_STYLE_MAX+1]={
         "Off","4x4","3x3","Golden ratio",
 #if Z62_GRID_2X2
         "2x2",
 #endif
+#if Z62_GRID_DIAGONAL
+        [Z62_GRID_FOUR_X]="4x4 + X",
+#endif
     };
-    z62_grid_menu_fn handlers[Z62_GRID_MENU_ROWS]={
+    z62_grid_menu_fn handlers[Z62_GRID_STYLE_MAX+1]={
         z62_grid_menu_off,z62_grid_menu_four,z62_grid_menu_thirds,z62_grid_menu_golden,
 #if Z62_GRID_2X2
         z62_grid_menu_two,
 #endif
+#if Z62_GRID_DIAGONAL
+        [Z62_GRID_FOUR_X]=z62_grid_menu_four_x,
+#endif
     };
     for(z62_u32 row=0;row<Z62_GRID_MENU_ROWS;++row) {
         z62_u32 style=row;
-#if Z62_GRID_2X2
+#if Z62_GRID_2X2 || Z62_GRID_DIAGONAL
         style=z62_grid_style_order[row];
 #endif
         z62_u32 stock_row=style==Z62_GRID_OFF ? 1u : 0u;
         const z62_u32 *events=(const z62_u32 *)stock_grid_maps[stock_row];
         for(z62_u32 col=0;col<7;++col)
             z62_grid_menu.rows[row][col]=stock_grid_rows[stock_row*7+col];
+#if Z62_WITH_MENU_LOCALE
+        if(style==Z62_GRID_OFF && golden_text) {
+            z62_grid_menu.rows[row][0]=Z62_LABEL_OFF;
+        } else
+#endif
         if(style==Z62_GRID_GOLDEN && golden_text) {
             z62_grid_menu.rows[row][0]=golden_text;
         } else {

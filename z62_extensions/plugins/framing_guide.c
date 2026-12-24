@@ -117,6 +117,11 @@ static void guide_tile(unsigned x,unsigned y,unsigned w,unsigned h,z62_u32 ink)
     CALL(GUIDE_TILE,void,const unsigned short *,z62_u32)(rect,ink);
 }
 
+#if Z62_GRID_DIAGONAL
+#include "grid_menu.h"
+#include "grid_diagonal.h"
+#endif
+
 static void guide_draw_mode(z62_u32 mode,z62_u32 video,z62_u32 ink)
 {
     const struct guide_rect (*rects)[2]=video ? guide_rects_video : guide_rects_photo;
@@ -129,6 +134,9 @@ static void guide_draw_mode(z62_u32 mode,z62_u32 video,z62_u32 ink)
 void framing_guide_update(void)
 {
     z62_u32 mode=framing_guide_mode(),video=0u;
+#if Z62_GRID_DIAGONAL
+    diagonal_update();
+#endif
     int active=mode!=FRAME_GUIDE_OFF && guide_live_view(&video);
     if(!active) {
         if(!guide_drawn) return;

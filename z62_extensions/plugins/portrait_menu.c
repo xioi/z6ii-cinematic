@@ -1185,7 +1185,14 @@ static u32 portrait_draw(volatile u32 *message,u32 outputs,u32 orientation)
         stock=(struct box){x,LCD_H-y-h,w,h};
     }
     if (page==LIVE && ((image && command!=0x1c && focus_color(source[8])) ||
-        (command==0x13 && focus_color(source[4]))) && !movie_meter_segment(stock)) return 0;
+        (command==0x13 && focus_color(source[4]))) && !movie_meter_segment(stock)) {
+#if Z62_EXPORT_LOG
+        ++log_focus_candidates;
+        log_focus_w=stock.w;
+        log_focus_h=stock.h;
+#endif
+        return 0;
+    }
     struct box meter;
     if (page==LIVE && !image && movie_meter_label(stock,&meter,layout)) return 0;
 
@@ -1782,8 +1789,17 @@ static u32 hist_gui_update(u32 a,u32 b,u32 c,u32 d);
 #ifdef Z62_BATTERY_PERCENT
 #include "battery_percent.c"
 #endif
+#ifdef Z62_FOCAL_LENGTH
+#include "focal_length.c"
+#endif
 static u32 portrait_live_probe(u32 a,u32 b,u32 c,u32 d)
 {
+#ifdef Z62_FOCAL_LENGTH
+    if (++focal_depth==1) {
+        focal_before=active_live_output();
+        focal_mode=WORD(SHOOTING_MODE);
+    }
+#endif
 #ifdef Z62_BATTERY_PERCENT
     battery_before_live();
 #endif
@@ -1801,6 +1817,10 @@ static u32 portrait_live_probe(u32 a,u32 b,u32 c,u32 d)
     __atomic_add_fetch(&portrait_live_probe_calls,1,__ATOMIC_RELAXED);
 #ifdef Z62_BATTERY_PERCENT
     battery_after_live();
+#endif
+#ifdef Z62_FOCAL_LENGTH
+    if (focal_depth==1) focal_update();
+    --focal_depth;
 #endif
 #if Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK
     if (output==1 && (output!=old_output || orientation!=old_orientation) &&

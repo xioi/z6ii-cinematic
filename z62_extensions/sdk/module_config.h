@@ -13,7 +13,7 @@
 #endif
 #define MODULE_CONFIG_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
-#if Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM || defined(Z62_BATTERY_PERCENT))
+#if Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM || defined(Z62_BATTERY_PERCENT) || defined(Z62_FOCAL_LENGTH))
 #include "native_menu.h"
 #endif
 #if Z62_RAW12_VIDEO
@@ -22,7 +22,12 @@
 #if Z62_RAW12_VIDEO && Z62_WITH_MODULE_CONFIG
 #define MODULE_CONFIG_RAW_MENU_ROW (Z62_WITH_LOADED_INDICATOR ? 1u : 0u)
 #define MODULE_CONFIG_RAW_OFF_SLOT 15u
+#if defined(Z62_FOCAL_LENGTH) && defined(Z62_BATTERY_PERCENT)
+/* The seventh root row occupies label 6 in the full build. */
+#define MODULE_CONFIG_RAW_VOLUME_SLOT 38u
+#else
 #define MODULE_CONFIG_RAW_VOLUME_SLOT 6u
+#endif
 #define MODULE_CONFIG_RAW_MOV_SLOT 7u
 #define MODULE_CONFIG_RAW_VOLUME_AUTO_SLOT 9u
 #define MODULE_CONFIG_RAW_VOLUME_A_SLOT 23u
@@ -33,6 +38,25 @@
 #if Z62_WITH_MODULE_CONFIG
 static struct z62_menu_storage module_config_menu;
 static z62_u32 module_config_installed;
+#if Z62_EXPORT_LOG
+/* Dedicated slots keep the eighth root label away from RAW MOV (255+7). */
+enum { LOG_TITLE_SLOT=297, LOG_VALUE_SLOT=298 };
+static z62_u32 log_row,log_pending,log_start_ms,log_config_ms,log_menu_ms;
+#if Z62_WITH_PORTRAIT
+static volatile z62_u32 log_focus_candidates,log_focus_w,log_focus_h;
+#endif
+static z62_u32 log_now(void)
+{
+    return MODULE_CONFIG_CALL(0x106317d5u,z62_u32,void)();
+}
+static z62_u32 log_request(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{
+    (void)a;(void)b;(void)c;(void)d;
+    __atomic_store_n(&log_pending,1u,__ATOMIC_RELEASE);
+    return 0;
+}
+static void log_worker(void);
+#endif
 #ifdef Z62_BATTERY_PERCENT
 #define BATTERY_CONFIG_KEY 0x42505431u /* BPT1 */
 static z62_u32 battery_on, battery_row;
@@ -68,6 +92,43 @@ static z62_u32 battery_open(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
     z62_menu_set_label(37,"On");
     battery_page.selected=battery_enabled();
     return z62_native_menu_show(&battery_page);
+}
+#endif
+#ifdef Z62_FOCAL_LENGTH
+#define FOCAL_CONFIG_KEY 0x464f4331u /* FOC1 */
+static z62_u32 focal_on, focal_row;
+static struct z62_native_menu focal_page;
+
+static z62_u32 focal_enabled(void)
+{
+    return __atomic_load_n(&focal_on,__ATOMIC_ACQUIRE);
+}
+
+static z62_u32 focal_apply(z62_u32 enabled)
+{
+    if(z62_user_config_set(FOCAL_CONFIG_KEY,enabled)!=Z62_USER_CONFIG_OK) return 1;
+    __atomic_store_n(&focal_on,enabled,__ATOMIC_RELEASE);
+    z62_menu_update_row_value(&module_config_menu,focal_row,enabled ? 0xd2u : 0xd1u);
+    return 0;
+}
+
+static z62_u32 focal_off_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return focal_apply(0); }
+static z62_u32 focal_on_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return focal_apply(1); }
+
+static const struct z62_native_menu_item focal_items[]={
+    {Z62_MENU_SLOT+15u,0x2f93u,focal_off_select,0u},
+    {Z62_MENU_SLOT+37u,0x2f94u,focal_on_select,0u}
+};
+
+static z62_u32 focal_open(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{
+    (void)a;(void)b;(void)c;(void)d;
+    z62_menu_set_label(15,"Off");
+    z62_menu_set_label(37,"On");
+    focal_page.selected=focal_enabled();
+    return z62_native_menu_show(&focal_page);
 }
 #endif
 #if Z62_RAW12_VIDEO
@@ -163,6 +224,9 @@ static z62_u32 module_config_raw_set_volume(z62_u32 mode)
 #endif
     if(result!=Z62_USER_CONFIG_OK) return result;
     z62_menu_set_label(MODULE_CONFIG_RAW_VOLUME_SLOT,module_config_raw_volume_labels[mode]);
+#if Z62_WITH_MENU_LOCALE
+    if(z62_labels_ready) module_config_raw_page.rows[2][0]=Z62_LABEL_CARD_AUTO+mode;
+#endif
     return module_config_raw_show(&module_config_raw_page,2u);
 }
 
@@ -180,6 +244,9 @@ static z62_u32 module_config_raw_set_suppress(z62_u32 suppress)
     movie_sink_refresh();
 #endif
     z62_menu_set_label(MODULE_CONFIG_RAW_MOV_SLOT,module_config_raw_mov_labels[suppress]);
+#if Z62_WITH_MENU_LOCALE
+    if(z62_labels_ready) module_config_raw_page.rows[3][0]=Z62_LABEL_MOV_OFF+suppress;
+#endif
     return module_config_raw_show(&module_config_raw_page,3u);
 }
 
@@ -441,6 +508,39 @@ static z62_u32 module_config_callback(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 }
 #endif
 
+#if Z62_WITH_MENU_LOCALE
+static void module_config_localize(void)
+{
+    if(!z62_labels_ready) return;
+#if Z62_RAW12_VIDEO
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_RAW_MENU_ROW],Z62_LABEL_RAW);
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_EI_ROW],Z62_LABEL_EI);
+    z62_localize_row(module_config_raw_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(module_config_raw_page.rows[2],Z62_LABEL_CARD_AUTO+module_config_raw_volume());
+    z62_localize_row(module_config_raw_page.rows[3],Z62_LABEL_MOV_OFF+module_config_raw_suppress());
+    z62_localize_row(module_config_raw_volume_page.rows[0],Z62_LABEL_AUTO);
+    z62_localize_row(module_config_raw_mov_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(module_config_raw_mov_page.rows[1],Z62_LABEL_ON);
+    z62_localize_row(module_config_ei_page.rows[0],Z62_LABEL_OFF);
+#endif
+#if Z62_WITH_WAVEFORM
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_HISTOGRAM_ROW],Z62_LABEL_HIST);
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_FRAME_GUIDE_ROW],Z62_LABEL_GUIDE);
+    z62_localize_row(module_config_guide_page.rows[0],Z62_LABEL_OFF);
+#endif
+#ifdef Z62_BATTERY_PERCENT
+    z62_localize_row(module_config_menu.rows[battery_row],Z62_LABEL_BATTERY);
+    z62_localize_row(battery_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(battery_page.rows[1],Z62_LABEL_ON);
+#endif
+#ifdef Z62_FOCAL_LENGTH
+    z62_localize_row(module_config_menu.rows[focal_row],Z62_LABEL_FOCAL);
+    z62_localize_row(focal_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(focal_page.rows[1],Z62_LABEL_ON);
+#endif
+}
+#endif
+
 static void module_config_worker(void *ignored)
 {
     (void)ignored;
@@ -519,6 +619,13 @@ static void module_config_worker(void *ignored)
             }
             __atomic_store_n(&battery_on,z62_user_config_get(BATTERY_CONFIG_KEY,0)==1,__ATOMIC_RELEASE);
 #endif
+#ifdef Z62_FOCAL_LENGTH
+            if(!focal_page.ready && z62_native_menu_prepare(&focal_page,0,focal_items,2)) {
+                MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
+                continue;
+            }
+            __atomic_store_n(&focal_on,z62_user_config_get(FOCAL_CONFIG_KEY,0)==1,__ATOMIC_RELEASE);
+#endif
             struct z62_menu_row rows[Z62_MENU_EXTRA_ROWS];
             z62_u32 count=0;
 #if Z62_WITH_LOADED_INDICATOR
@@ -541,7 +648,31 @@ static void module_config_worker(void *ignored)
             battery_row=count;
             rows[count++]=(struct z62_menu_row){"Battery percent",battery_open,battery_enabled()?0xd2u:0xd1u,0u};
 #endif
+#ifdef Z62_FOCAL_LENGTH
+            focal_row=count;
+            rows[count++]=(struct z62_menu_row){"Focal length",focal_open,focal_enabled()?0xd2u:0xd1u,0u};
+#endif
+#if Z62_EXPORT_LOG
+            log_row=count;
+            rows[count++]=(struct z62_menu_row){0,log_request,0xd7u,LOG_VALUE_SLOT};
+#endif
             if(!z62_menu_prepare_rows(&module_config_menu,rows,count)) {
+#if Z62_EXPORT_LOG
+                z62_menu_dynamic_label("---",LOG_VALUE_SLOT,2u);
+#if Z62_WITH_MENU_LOCALE
+                if(z62_labels_ready)
+                    z62_localize_row(module_config_menu.rows[log_row],Z62_LABEL_LOG);
+                else
+#endif
+                {
+                    z62_menu_dynamic_label("Export log",LOG_TITLE_SLOT,0u);
+                    module_config_menu.rows[log_row][0]=LOG_TITLE_SLOT;
+                }
+                log_menu_ms=log_now()-log_start_ms;
+#endif
+#if Z62_WITH_MENU_LOCALE
+                module_config_localize();
+#endif
                 z62_menu_publish_rows(&module_config_menu,count);
                 module_config_installed=1;
             }
@@ -569,6 +700,10 @@ static void module_config_worker(void *ignored)
             if(module_config_menu.rows[MODULE_CONFIG_FRAME_GUIDE_ROW][5]!=guide)
                 z62_menu_update_row_value(&module_config_menu,MODULE_CONFIG_FRAME_GUIDE_ROW,guide);
         }
+#endif
+#if Z62_EXPORT_LOG
+        if(module_config_installed && __atomic_load_n(&log_pending,__ATOMIC_ACQUIRE))
+            log_worker();
 #endif
         z62_u32 delay_ticks=module_config_installed ? 100u : 10u;
 #if Z62_WITH_WAVEFORM
