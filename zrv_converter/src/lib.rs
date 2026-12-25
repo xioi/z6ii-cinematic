@@ -22,6 +22,11 @@ const WB_VERSION: u32 = 1;
 const EI_MAGIC: u32 = 0x3149_455a;
 const EI_VERSION: u32 = 1;
 const EI_HEADER_WORD: usize = 28;
+const TC_MAGIC: u32 = 0x3143_545a;
+const TC_VERSION: u32 = 1;
+const TC_HEADER_WORD: usize = 34;
+const TC_HEADER_WORDS: usize = 8;
+const TC_FLAG_DROP_FRAME: u32 = 1;
 const EI_GROUP_100: [u32; 7] = [100, 125, 160, 200, 250, 320, 400];
 const EI_GROUP_800: [u32; 7] = [800, 1000, 1250, 1600, 2000, 2500, 3200];
 const EI_GAINS_Q12: [u32; 7] = [4096, 5161, 6502, 8192, 10321, 13004, 16384];
@@ -82,6 +87,57 @@ pub fn exposure_index_summary(value: Option<&ExposureIndex>) -> String {
             ei.preview_gain_q12 as f64 / 4096.0
         ),
         None => "曝光指数: 未记录".into(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Timecode {
+    pub hours: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    pub frames: u8,
+    pub drop_frame: bool,
+}
+
+impl Timecode {
+    pub fn text(&self) -> String {
+        format!(
+            "{:02}:{:02}:{:02}:{:02}",
+            self.hours, self.minutes, self.seconds, self.frames
+        )
+    }
+}
+
+pub fn timecode_summary(value: Option<&Timecode>) -> String {
+    match value {
+        Some(tc) => format!(
+            "时间码: {}{}",
+            tc.text(),
+            if tc.drop_frame { "（DF）" } else { "" }
+        ),
+        None => "时间码: 未记录".into(),
+    }
+}
+
+fn timecode_rate(fps_numerator: u32, fps_denominator: u32) -> (u32, bool) {
+    let denominator = fps_denominator.max(1);
+    let nominal = ((fps_numerator + denominator / 2) / denominator).max(1);
+    let drop = denominator == 1001
+        && (fps_numerator == 30000 || fps_numerator == 60000);
+    (nominal, drop)
+}
+
+fn timecode_bcd(value: u8) -> u8 {
+    ((value / 10) << 4) | (value % 10)
+}
+
+fn timecode_from_bcd(byte: u8) -> Option<u8> {
+    let high = byte >> 4;
+    let low = byte & 0x0f;
+    if high > 9 || low > 9 {
+        None
+    } else {
+        Some(high * 10 + low)
     }
 }
 
@@ -281,6 +337,7 @@ pub struct ConvertReport {
     pub outputs: Vec<String>,
     pub output_sha256: Vec<String>,
     pub exposure_index: Option<ExposureIndex>,
+    pub timecode: Option<Timecode>,
     pub stream: StreamSummary,
     pub probe: FrameProbe,
     pub converted_probe: FrameProbe,
@@ -294,7 +351,7 @@ impl ConvertReport {
             "完成: 输出 {} 帧（有效 {} 帧，补帧 {} 帧）{}\n\
              本次转换范围: 前 {} 个时间轴位置，丢帧 {} / {}（{:.2}%），跳过 {} 帧\n\
              源数据重复: {} 帧（相邻重复 {} 帧，不含补帧；不计入确认丢帧）\n\
-             源文件全片: 丢帧 {} / {}（{:.2}%）\n{}",
+             源文件全片: 丢帧 {} / {}（{:.2}%）\n{}\n{}",
             self.frames,
             self.frames - self.duplicated_frames,
             self.duplicated_frames,
@@ -314,6 +371,7 @@ impl ConvertReport {
             self.probe.records,
             self.probe.missing_percent,
             exposure_index_summary(self.exposure_index.as_ref()),
+            timecode_summary(self.timecode.as_ref()),
         )
     }
 }
@@ -329,6 +387,7 @@ pub struct StreamSummary {
     pub white_balance_initial: Option<[u32; 4]>,
     pub white_balance_updates: Vec<WhiteBalanceUpdate>,
     pub exposure_index: Option<ExposureIndex>,
+    pub timecode: Option<Timecode>,
     pub pcm_samples: u64,
     pub pcm_partial_groups: u32,
 }
@@ -572,6 +631,122 @@ pub fn read_header_exposure_index(input: &Path) -> Result<Option<ExposureIndex>,
     read_exposure_index(&data)
 }
 
+fn read_timecode(
+    data: &[u8],
+    fps_numerator: u32,
+    fps_denominator: u32,
+) -> Result<Option<Timecode>, Error> {
+    if data.len() < (TC_HEADER_WORD + TC_HEADER_WORDS) * 4 {
+        return Ok(None);
+    }
+    let w = words(data, TC_HEADER_WORD * 4, TC_HEADER_WORDS)?;
+    if w[0] == 0 {
+        if w[1..].iter().any(|v| *v != 0) {
+            return Err(Error::Invalid("invalid ZTC1 timecode metadata".into()));
+        }
+        return Ok(None);
+    }
+    if w[0] != TC_MAGIC
+        || w[1] != TC_VERSION
+        || w[2] & !TC_FLAG_DROP_FRAME != 0
+        || w[4..].iter().any(|v| *v != 0)
+    {
+        return Err(Error::Invalid("invalid ZTC1 timecode metadata".into()));
+    }
+    let drop_frame = w[2] & TC_FLAG_DROP_FRAME != 0;
+    let (nominal, drop_supported) = timecode_rate(fps_numerator, fps_denominator);
+    if drop_frame && !drop_supported {
+        return Err(Error::Invalid("invalid ZTC1 timecode metadata".into()));
+    }
+    let packed = w[3];
+    let frames = timecode_from_bcd((packed & 0xff) as u8);
+    let seconds = timecode_from_bcd(((packed >> 8) & 0xff) as u8);
+    let minutes = timecode_from_bcd(((packed >> 16) & 0xff) as u8);
+    let hours = timecode_from_bcd(((packed >> 24) & 0xff) as u8);
+    let (Some(hours), Some(minutes), Some(seconds), Some(frames)) =
+        (hours, minutes, seconds, frames)
+    else {
+        return Err(Error::Invalid("invalid ZTC1 timecode metadata".into()));
+    };
+    if hours >= 24 || minutes >= 60 || seconds >= 60 || frames as u32 >= nominal {
+        return Err(Error::Invalid("invalid ZTC1 timecode metadata".into()));
+    }
+    Ok(Some(Timecode {
+        hours,
+        minutes,
+        seconds,
+        frames,
+        drop_frame,
+    }))
+}
+
+pub fn read_header_timecode(input: &Path) -> Result<Option<Timecode>, Error> {
+    let mut file = fs::File::open(input)?;
+    let file_len = file.metadata()?.len() as usize;
+    let header = read_header_page(&mut file, file_len)?;
+    let h = zrv_header(&header)?;
+    read_timecode(&header, h[8], h[9])
+}
+
+fn timecode_for_ordinal(
+    start: &Timecode,
+    ordinal: u32,
+    fps_numerator: u32,
+    fps_denominator: u32,
+) -> Timecode {
+    let (nominal, drop_supported) = timecode_rate(fps_numerator, fps_denominator);
+    let nominal = nominal as i64;
+    let delta = ordinal.saturating_sub(1) as i64;
+    if start.drop_frame && drop_supported {
+        let drop = nominal / 15;
+        let total_minutes = start.hours as i64 * 60 + start.minutes as i64;
+        let start_frame = (start.hours as i64 * 3600
+            + start.minutes as i64 * 60
+            + start.seconds as i64)
+            * nominal
+            + start.frames as i64
+            - drop * (total_minutes - total_minutes / 10);
+        let n = (start_frame + delta).max(0);
+        let frames_per_10_minutes = nominal * 600 - drop * 9;
+        let frames_per_minute = nominal * 60 - drop;
+        let ten_minute_blocks = n / frames_per_10_minutes;
+        let remainder = n % frames_per_10_minutes;
+        let f = n
+            + drop * 9 * ten_minute_blocks
+            + drop * (remainder - drop).max(0) / frames_per_minute;
+        Timecode {
+            hours: ((f / (nominal * 3600)) % 24) as u8,
+            minutes: ((f / (nominal * 60)) % 60) as u8,
+            seconds: ((f / nominal) % 60) as u8,
+            frames: (f % nominal) as u8,
+            drop_frame: true,
+        }
+    } else {
+        let total = (start.hours as i64 * 3600
+            + start.minutes as i64 * 60
+            + start.seconds as i64)
+            * nominal
+            + start.frames as i64
+            + delta;
+        Timecode {
+            hours: ((total / (nominal * 3600)) % 24) as u8,
+            minutes: ((total / (nominal * 60)) % 60) as u8,
+            seconds: ((total / nominal) % 60) as u8,
+            frames: (total % nominal) as u8,
+            drop_frame: false,
+        }
+    }
+}
+
+fn dng_timecode_bytes(tc: &Timecode) -> Vec<u8> {
+    let mut bytes = vec![0u8; 8];
+    bytes[0] = timecode_bcd(tc.frames) | if tc.drop_frame { 0x40 } else { 0 };
+    bytes[1] = timecode_bcd(tc.seconds);
+    bytes[2] = timecode_bcd(tc.minutes);
+    bytes[3] = timecode_bcd(tc.hours);
+    bytes
+}
+
 fn gcd(mut a: i64, mut b: i64) -> i64 {
     while b != 0 {
         (a, b) = (b, a % b);
@@ -669,6 +844,7 @@ fn parse_stream(
     if fps_n == 0 || fps_d == 0 {
         return Err(Error::Invalid("invalid frame rate".into()));
     }
+    summary.timecode = read_timecode(header, fps_n, fps_d)?;
     let samples_at = |frame: u32| frame as u64 * 48000 * fps_d as u64 / fps_n as u64;
     let mut offset = PAGE;
     let mut frames = Vec::new();
@@ -844,6 +1020,7 @@ fn write_dng(
     neutral: Option<Vec<Rational>>,
     baseline_exposure: Option<Rational>,
     frame_rate: Option<Rational>,
+    timecode: Option<&Timecode>,
     force: bool,
 ) -> Result<(), Error> {
     if path.exists() && !force {
@@ -958,6 +1135,9 @@ fn write_dng(
             return Err(Error::Invalid("frame rate must be positive".into()));
         }
         e(51044, 10, 1, rational_bytes(&[v], true));
+    }
+    if let Some(tc) = timecode {
+        e(51043, 1, 8, dng_timecode_bytes(tc));
     }
     entries.sort_by_key(|x| x.0);
     let type_size = |k: u16| match k {
@@ -1138,10 +1318,12 @@ pub fn probe_file(input: &Path) -> Result<ProbeReport, Error> {
     let digests = probe::frame_digests(&mut file, &frames)?;
     let probe = probe::probe_frames(&digests, stream.records);
     let exposure_index = stream.exposure_index.clone();
+    let timecode = stream.timecode;
     Ok(ProbeReport {
         input: input.display().to_string(),
         stream,
         exposure_index,
+        timecode,
         probe,
     })
 }
@@ -1192,6 +1374,7 @@ pub fn convert_file(
         .exposure_index
         .as_ref()
         .map(|ei| Rational(ei.offset_thirds as i32, 3));
+    let start_timecode = summary.timecode;
     let mut duplicated_frames = 0;
     let mut outputs = Vec::new();
     let mut ordinals = Vec::new();
@@ -1231,6 +1414,8 @@ pub fn convert_file(
             None => None,
         };
         let frame_rate = Rational(fps_n as i32, frame_step as i32);
+        let frame_timecode = start_timecode
+            .map(|tc| timecode_for_ordinal(&tc, ordinal, fps_n, frame_step));
         write_dng(
             &path,
             &raw,
@@ -1243,6 +1428,7 @@ pub fn convert_file(
             neutral,
             baseline_exposure.clone(),
             Some(frame_rate),
+            frame_timecode.as_ref(),
             options.force,
         )?;
         outputs.push(path);
@@ -1264,6 +1450,7 @@ pub fn convert_file(
         None
     };
     let exposure_index = summary.exposure_index.clone();
+    let timecode = start_timecode;
     Ok(ConvertReport {
         input: input.display().to_string(),
         input_sha256: sha256_file(input)?,
@@ -1295,6 +1482,7 @@ pub fn convert_file(
             .collect(),
         outputs: outputs.iter().map(|p| p.display().to_string()).collect(),
         exposure_index,
+        timecode,
         stream: summary,
         probe,
         converted_probe,
@@ -1557,7 +1745,7 @@ mod tests {
         let temp = std::env::temp_dir().join(format!("zrv-converter-{}.dng", std::process::id()));
         let _ = fs::remove_file(&temp);
         let pixels = vec![1u16, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-        write_dng(&temp, &pixels, 4, 4, None, Some(15), 1023, 10, None, Some(Rational(6, 3)), Some(Rational(30000, 1001)), false).unwrap();
+        write_dng(&temp, &pixels, 4, 4, None, Some(15), 1023, 10, None, Some(Rational(6, 3)), Some(Rational(30000, 1001)), None, false).unwrap();
         let data = fs::read(&temp).unwrap();
         let ifd = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
         let count = u16::from_le_bytes(data[ifd..ifd + 2].try_into().unwrap()) as usize;
@@ -1659,5 +1847,117 @@ mod tests {
         let neutral = wb_neutral([832, 512, 512, 832], Some(&profile)).unwrap();
         assert!((neutral[0].0 as f64 / neutral[0].1 as f64 - 0.618).abs() < 0.001);
         assert_eq!((neutral[1].0, neutral[1].1), (1, 1));
+    }
+
+    #[test]
+    fn parses_timecode_metadata_and_writes_dng_tag() {
+        let mut data = vec![0u8; PAGE];
+        let write_tc = |data: &mut [u8], record: [u32; 8]| {
+            for (i, value) in record.iter().enumerate() {
+                let word = TC_HEADER_WORD + i;
+                data[word * 4..word * 4 + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        };
+        assert!(read_timecode(&data, 25, 1).unwrap().is_none());
+        write_tc(
+            &mut data,
+            [TC_MAGIC, TC_VERSION, 0, 0x1234_5607u32, 0, 0, 0, 0],
+        );
+        let tc = read_timecode(&data, 25, 1).unwrap().unwrap();
+        assert_eq!(
+            tc,
+            Timecode {
+                hours: 12,
+                minutes: 34,
+                seconds: 56,
+                frames: 7,
+                drop_frame: false,
+            }
+        );
+        assert_eq!(timecode_summary(Some(&tc)), "时间码: 12:34:56:07");
+        assert_eq!(
+            timecode_for_ordinal(&tc, 19, 25, 1),
+            Timecode {
+                hours: 12,
+                minutes: 34,
+                seconds: 57,
+                frames: 0,
+                drop_frame: false,
+            }
+        );
+
+        write_tc(
+            &mut data,
+            [TC_MAGIC, TC_VERSION, TC_FLAG_DROP_FRAME, 0x0001_0002u32, 0, 0, 0, 0],
+        );
+        let df = read_timecode(&data, 30000, 1001).unwrap().unwrap();
+        assert!(df.drop_frame);
+        assert_eq!(
+            timecode_for_ordinal(&df, 1, 30000, 1001),
+            Timecode {
+                hours: 0,
+                minutes: 1,
+                seconds: 0,
+                frames: 2,
+                drop_frame: true,
+            }
+        );
+        assert_eq!(
+            timecode_for_ordinal(&df, 1801, 30000, 1001),
+            Timecode {
+                hours: 0,
+                minutes: 2,
+                seconds: 0,
+                frames: 4,
+                drop_frame: true,
+            }
+        );
+        write_tc(
+            &mut data,
+            [TC_MAGIC, TC_VERSION, TC_FLAG_DROP_FRAME, 0x0001_0002u32, 0, 0, 0, 0],
+        );
+        assert!(read_timecode(&data, 25, 1).is_err());
+
+        let path = std::env::temp_dir().join(format!(
+            "zrv-timecode-test-{}.dng",
+            std::process::id()
+        ));
+        let raw = vec![0u16; 16 * 16];
+        write_dng(
+            &path,
+            &raw,
+            16,
+            16,
+            None,
+            None,
+            4095,
+            12,
+            None,
+            None,
+            Some(Rational(25, 1)),
+            Some(&tc),
+            true,
+        )
+        .unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let ifd = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let count = u16::from_le_bytes(bytes[ifd..ifd + 2].try_into().unwrap()) as usize;
+        let mut found = None;
+        for index in 0..count {
+            let entry = ifd + 2 + index * 12;
+            let tag = u16::from_le_bytes(bytes[entry..entry + 2].try_into().unwrap());
+            if tag == 51043 {
+                let kind = u16::from_le_bytes(bytes[entry + 2..entry + 4].try_into().unwrap());
+                let n = u32::from_le_bytes(bytes[entry + 4..entry + 8].try_into().unwrap());
+                let offset =
+                    u32::from_le_bytes(bytes[entry + 8..entry + 12].try_into().unwrap()) as usize;
+                found = Some((kind, n, bytes[offset..offset + 8].to_vec()));
+            }
+        }
+        assert_eq!(
+            found,
+            Some((1, 8, vec![0x07, 0x56, 0x34, 0x12, 0, 0, 0, 0]))
+        );
+        fs::remove_file(&path).unwrap();
     }
 }

@@ -10,10 +10,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from verify_raw_compress import NEF12_CODES, NEF12_LENGTHS
-from zrv_to_dng import (decode_nef, dng_levels, read_exposure_index, stream_frames, wb_neutral,
+from zrv_to_dng import (decode_nef, dng_levels, read_exposure_index, read_timecode, stream_frames,
+                       timecode_at, timecode_dng_bytes, wb_neutral,
                        write_dng, zrv_effective_bits, ZRV_MAGIC, ZRV_FRAME_MAGIC,
                        Z62_TARGET, PAGE_BYTES, WB_MAGIC, WB_VERSION, EI_MAGIC,
-                       EI_HEADER_WORD)
+                       EI_HEADER_WORD, TC_HEADER_WORD)
 
 
 def encode_nef(raw, seed=512):
@@ -245,6 +246,33 @@ class Zrv10Tests(unittest.TestCase):
             output = Path(directory) / 'frame.dng'
             write_dng(output, raw, baseline_exposure=(1, 1))
             self.assertEqual(tiff_rational_signed(output, 50730), (1, 1))
+
+
+    def test_timecode_metadata_and_dng_tag(self):
+        data = bytearray(synthetic_zrv())
+        struct.pack_into('<8I', data, TC_HEADER_WORD * 4,
+                         0x3143545A, 1, 0, 0x12345607, 0, 0, 0, 0)
+        tc = read_timecode(data, 30000, 1001)
+        self.assertEqual((tc['hours'], tc['minutes'], tc['seconds'], tc['frames']),
+                         (12, 34, 56, 7))
+        self.assertFalse(tc['drop_frame'])
+        self.assertEqual(tc['text'], '12:34:56:07')
+        self.assertEqual(timecode_at(tc, 19, 25, 1)['text'], '12:34:57:00')
+        struct.pack_into('<8I', data, TC_HEADER_WORD * 4,
+                         0x3143545A, 1, 1, 0x00010002, 0, 0, 0, 0)
+        df = read_timecode(data, 30000, 1001)
+        self.assertTrue(df['drop_frame'])
+        self.assertEqual(df['text'], '00:01:00:02')
+        self.assertEqual(timecode_at(df, 1801, 30000, 1001)['text'], '00:02:00:04')
+        with self.assertRaisesRegex(ValueError, 'ZTC1'):
+            read_timecode(data, 25, 1)
+
+        raw = np.zeros((16, 16), dtype=np.uint16)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'frame.dng'
+            write_dng(output, raw, timecode=timecode_at(tc, 19, 25, 1))
+            self.assertEqual(dng_field(output, 51043),
+                             (1, 8, timecode_dng_bytes(timecode_at(tc, 19, 25, 1))))
 
 
 if __name__ == '__main__':
