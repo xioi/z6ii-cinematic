@@ -29,12 +29,17 @@ class Feature:
     key: str
     flags: tuple[str, ...]
     dest: str
-    kind: str = 'feature'       # feature | diagnostic | benchmark | option | build
+    kind: str = 'feature'       # feature | subfeature | diagnostic | benchmark | option | build
     group: str = 'core'
     requires: tuple[str, ...] = ()
+    requires_any: tuple[str, ...] = ()
     requires_inactive: tuple[str, ...] = ()
     conflicts: tuple[str, ...] = ()
     implies: tuple[str, ...] = ()
+    exclusive_group: str = ''
+    default: object | None = None
+    minimum: int | None = None
+    maximum: int | None = None
     defines: tuple[str, ...] = ()
     experimental: bool = False
     description: str = ''
@@ -131,77 +136,93 @@ PLUGIN_ENTRIES: tuple[PluginEntry, ...] = (
 )
 
 
+# Functional groups used for semantic test matrix generation.  Keep feature
+# groups descriptive of the subsystem/function rather than the build kind.
+GROUPS: dict[str, str] = {
+    'core': 'build and platform flags',
+    'portrait': 'portrait UI and hook diagnostics',
+    'focus': 'focus diagnostics',
+    'waveform': 'waveform and framing guide',
+    'grid': 'framing grid and its diagnostics',
+    'battery': 'battery percentage display',
+    'recording': 'movie duration and orientation metadata',
+    'raw12': 'ZRV RAW video pipeline and its diagnostics',
+    'opengate': 'OpenGate recording geometry',
+    'menu': 'menu diagnostics and standalone menu tests',
+    'benchmark': 'write and capture benchmarks',
+}
+
 # Keep this table in sync with argparse in build.py.  `flags` lists every
 # synonym sharing the destination; constraints are evaluated after positive
 # implications (for example --battery-percent implies --portrait).
 FEATURES: tuple[Feature, ...] = (
-    Feature('portrait', ('--portrait',), 'portrait', group='ui', defines=('Z62_WITH_PORTRAIT',), description='Rotate LCD shooting/menu UI'),
-    Feature('portrait_no_hooks', ('--portrait-no-hooks',), 'portrait_no_hooks', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_draw_hook', ('--portrait-draw-hook',), 'portrait_draw_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_nav_hook', ('--portrait-nav-hook',), 'portrait_nav_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_touch_hook', ('--portrait-touch-hook',), 'portrait_touch_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_live_hook', ('--portrait-live-hook',), 'portrait_live_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_live_probe_hook', ('--portrait-live-probe-hook',), 'portrait_live_probe_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_live_invalidate_probe_hook', ('--portrait-live-invalidate-probe-hook',), 'portrait_live_invalidate_probe_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_touch_slot_hook', ('--portrait-touch-slot-hook',), 'portrait_touch_slot_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_page_hook', ('--portrait-page-hook',), 'portrait_page_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('portrait_menu_refresh_hook', ('--portrait-menu-refresh-hook',), 'portrait_menu_refresh_hook', kind='diagnostic', group='ui', requires=('portrait',)),
-    Feature('evf', ('--evf',), 'evf', group='ui', implies=('portrait',), defines=('Z62_EVF_PORTRAIT',), description='Experimental EVF portrait path'),
+    Feature('portrait', ('--portrait',), 'portrait', group='portrait', defines=('Z62_WITH_PORTRAIT',), description='Rotate LCD shooting/menu UI'),
+    Feature('portrait_no_hooks', ('--portrait-no-hooks',), 'portrait_no_hooks', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_draw_hook', ('--portrait-draw-hook',), 'portrait_draw_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_nav_hook', ('--portrait-nav-hook',), 'portrait_nav_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_touch_hook', ('--portrait-touch-hook',), 'portrait_touch_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_live_hook', ('--portrait-live-hook',), 'portrait_live_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_live_probe_hook', ('--portrait-live-probe-hook',), 'portrait_live_probe_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_live_invalidate_probe_hook', ('--portrait-live-invalidate-probe-hook',), 'portrait_live_invalidate_probe_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_touch_slot_hook', ('--portrait-touch-slot-hook',), 'portrait_touch_slot_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_page_hook', ('--portrait-page-hook',), 'portrait_page_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('portrait_menu_refresh_hook', ('--portrait-menu-refresh-hook',), 'portrait_menu_refresh_hook', kind='diagnostic', group='portrait', requires=('portrait',), exclusive_group='portrait_hook'),
+    Feature('evf', ('--evf',), 'evf', group='portrait', implies=('portrait',), defines=('Z62_EVF_PORTRAIT',), description='Experimental EVF portrait path'),
     Feature('movie', ('--movie',), 'movie', group='recording', defines=('Z62_WITH_MOVIE',), description='Movie duration extension'),
     Feature('video_rotation', ('--video-rotation',), 'video_rotation', group='recording', defines=('Z62_WITH_MOVIE_ROTATION',), description='Write MOV/MP4 orientation metadata'),
-    Feature('waveform', ('--waveform',), 'waveform', group='ui', defines=('Z62_WITH_WAVEFORM',), description='Histogram/waveform and framing guide'),
-    Feature('grid', ('--grid',), 'grid', group='ui', defines=('Z62_WITH_GRID',), description='Framing grid rewrite and overlay'),
-    Feature('grid_2x2', ('--grid-2x2',), 'grid_2x2', kind='subfeature', group='ui', requires=('grid',), defines=('Z62_GRID_2X2',)),
-    Feature('grid_qemu_test', ('--grid-qemu-test',), 'grid_qemu_test', kind='diagnostic', group='ui', requires=('grid',), defines=('Z62_GRID_QEMU_TEST',)),
-    Feature('grid_probe', ('--grid-probe',), 'grid_probe', kind='diagnostic', group='ui', requires=('grid',)),
-    Feature('grid_direct_test', ('--grid-direct-test',), 'grid_direct_test', kind='diagnostic', group='ui', requires=('grid', 'grid_probe'), conflicts=('grid_direct_off',)),
-    Feature('grid_direct_off', ('--grid-direct-off',), 'grid_direct_off', kind='diagnostic', group='ui', requires=('grid', 'grid_probe'), conflicts=('grid_direct_test',)),
-    Feature('grid_direct_style', ('--grid-direct-style',), 'grid_direct_style', kind='option', group='ui', requires=('grid_direct_test',)),
-    Feature('battery_percent', ('--battery-percent',), 'battery_percent', group='ui', requires_inactive=('no_module_config', 'raw_menu_test', 'menu_page_diag', 'focus_probe'), implies=('portrait', 'portrait_live_invalidate_probe_hook'), defines=('Z62_BATTERY_PERCENT',)),
-    Feature('raw12_video', ('--raw12-video',), 'raw12_video', group='raw12', conflicts=('nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_VIDEO','Z62_RAW12_VIDEO_ZRV13','Z62_RAW12_VIDEO_AUDIO','Z62_RAW12_VIDEO_PREVIEW_RING','Z62_RAW12_VIDEO_LARGE_SLOTS','Z62_RAW12_VIDEO_HASH_ACCEPT')),
-    Feature('raw12_video_write_chunk', ('--raw12-video-write-chunk',), 'raw12_video_write_chunk', kind='option', group='raw12'),
+    Feature('waveform', ('--waveform',), 'waveform', group='waveform', defines=('Z62_WITH_WAVEFORM',), description='Histogram/waveform and framing guide'),
+    Feature('grid', ('--grid',), 'grid', group='grid', defines=('Z62_WITH_GRID',), description='Framing grid rewrite and overlay'),
+    Feature('grid_2x2', ('--grid-2x2',), 'grid_2x2', kind='subfeature', group='grid', requires=('grid',), defines=('Z62_GRID_2X2',)),
+    Feature('grid_qemu_test', ('--grid-qemu-test',), 'grid_qemu_test', kind='diagnostic', group='grid', requires=('grid',), defines=('Z62_GRID_QEMU_TEST',)),
+    Feature('grid_probe', ('--grid-probe',), 'grid_probe', kind='diagnostic', group='grid', requires=('grid',)),
+    Feature('grid_direct_test', ('--grid-direct-test',), 'grid_direct_test', kind='diagnostic', group='grid', requires=('grid', 'grid_probe'), conflicts=('grid_direct_off',)),
+    Feature('grid_direct_off', ('--grid-direct-off',), 'grid_direct_off', kind='diagnostic', group='grid', requires=('grid', 'grid_probe'), conflicts=('grid_direct_test',)),
+    Feature('grid_direct_style', ('--grid-direct-style',), 'grid_direct_style', kind='option', group='grid', requires=('grid_direct_test',), minimum=0, maximum=4),
+    Feature('battery_percent', ('--battery-percent',), 'battery_percent', group='battery', requires_inactive=('no_module_config', 'raw_menu_test', 'menu_page_diag', 'focus_probe'), implies=('portrait', 'portrait_live_invalidate_probe_hook'), defines=('Z62_BATTERY_PERCENT',)),
+    Feature('raw12_video', ('--raw12-video',), 'raw12_video', group='raw12', conflicts=('nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_VIDEO', 'Z62_RAW12_VIDEO_ZRV13', 'Z62_RAW12_VIDEO_AUDIO', 'Z62_RAW12_VIDEO_PREVIEW_RING', 'Z62_RAW12_VIDEO_LARGE_SLOTS', 'Z62_RAW12_VIDEO_HASH_ACCEPT')),
+    Feature('raw12_video_write_chunk', ('--raw12-video-write-chunk',), 'raw12_video_write_chunk', kind='option', group='raw12', requires=('raw12_video',), default=2097152),
     Feature('raw12_video_mxic_test', ('--raw12-video-mxic-test',), 'raw12_video_mxic_test', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_MXIC_TEST',)),
-    Feature('raw12_video_hplus_table', ('--raw12-video-hplus-table',), 'raw12_video_hplus_table', kind='diagnostic', group='raw12', requires=('raw12_video','raw12_video_mxic_test'), defines=('Z62_RAW12_VIDEO_HPLUS_TABLE',)),
+    Feature('raw12_video_hplus_table', ('--raw12-video-hplus-table',), 'raw12_video_hplus_table', kind='diagnostic', group='raw12', requires=('raw12_video', 'raw12_video_mxic_test'), defines=('Z62_RAW12_VIDEO_HPLUS_TABLE',)),
     Feature('raw12_video_source_trace', ('--raw12-video-source-trace',), 'raw12_video_source_trace', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_SOURCE_TRACE_EXPORT',)),
-    Feature('raw12_video_write_bench', ('--raw12-video-write-bench',), 'raw12_video_write_bench', kind='benchmark', group='raw12', requires=('raw12_video','raw12_video_source_trace'), defines=('Z62_RAW12_VIDEO_WRITE_BENCH',)),
-    Feature('raw12_video_queue_trace', ('--raw12-video-queue-trace',), 'raw12_video_queue_trace', kind='diagnostic', group='raw12', requires=('raw12_video','raw12_video_source_trace'), defines=('Z62_RAW12_VIDEO_QUEUE_TRACE',)),
+    Feature('raw12_video_write_bench', ('--raw12-video-write-bench',), 'raw12_video_write_bench', kind='benchmark', group='benchmark', requires=('raw12_video', 'raw12_video_source_trace'), defines=('Z62_RAW12_VIDEO_WRITE_BENCH',)),
+    Feature('raw12_video_queue_trace', ('--raw12-video-queue-trace',), 'raw12_video_queue_trace', kind='diagnostic', group='raw12', requires=('raw12_video', 'raw12_video_source_trace'), defines=('Z62_RAW12_VIDEO_QUEUE_TRACE',)),
     Feature('raw12_video_direct_write', ('--raw12-video-direct-write',), 'raw12_video_direct_write', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_DIRECT_WRITE',)),
     Feature('raw12_video_coalesce_gaps', ('--raw12-video-coalesce-gaps',), 'raw12_video_coalesce_gaps', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_COALESCE_GAPS',)),
     Feature('raw12_video_10bit', ('--raw12-video-10bit',), 'raw12_video_10bit', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_10BIT',), experimental=True),
     Feature('raw12_video_mxic_window', ('--raw12-video-mxic-window',), 'raw12_video_mxic_window', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_MXIC_WINDOW',)),
-    Feature('raw12_video_class_pool', ('--raw12-video-class-pool','--raw12-video-generic-pool'), 'raw12_video_class_pool', kind='option', group='raw12'),
-    Feature('raw12_video_large_slots', ('--raw12-video-large-slots','--raw12-video-no-large-slots'), 'raw12_video_large_slots', kind='option', group='raw12'),
-    Feature('raw12_video_hash_accept', ('--raw12-video-hash-accept','--raw12-video-hash-strict'), 'raw12_video_hash_accept', kind='option', group='raw12'),
+    Feature('raw12_video_class_pool', ('--raw12-video-class-pool', '--raw12-video-generic-pool'), 'raw12_video_class_pool', kind='option', group='raw12'),
+    Feature('raw12_video_large_slots', ('--raw12-video-large-slots', '--raw12-video-no-large-slots'), 'raw12_video_large_slots', kind='option', group='raw12'),
+    Feature('raw12_video_hash_accept', ('--raw12-video-hash-accept', '--raw12-video-hash-strict'), 'raw12_video_hash_accept', kind='option', group='raw12'),
     Feature('raw12_video_no_preview_ring', ('--raw12-video-no-preview-ring',), 'raw12_video_no_preview_ring', kind='diagnostic', group='raw12', requires=('raw12_video',)),
     Feature('raw12_video_standby_test', ('--raw12-video-standby-test',), 'raw12_video_standby_test', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_STANDBY_TEST',)),
-    Feature('raw12_standby_probe', ('--raw12-standby-probe',), 'raw12_standby_probe', kind='diagnostic', group='raw12', conflicts=('raw12_video','nef_dump','write_bench','write_latency_bench','write_zrv_bench','write_zrv_bench_video','write_zrv_bench_direct'), defines=('Z62_RAW12_STANDBY_PROBE',)),
-    Feature('raw12_hook_priority', ('--raw12-hook-priority',), 'raw12_hook_priority', kind='option', group='raw12'),
-    Feature('raw12_hook_core', ('--raw12-hook-core',), 'raw12_hook_core', kind='option', group='raw12'),
-    Feature('raw12_card_priority', ('--raw12-card-priority',), 'raw12_card_priority', kind='option', group='raw12'),
-    Feature('raw12_card_core', ('--raw12-card-core',), 'raw12_card_core', kind='option', group='raw12'),
+    Feature('raw12_standby_probe', ('--raw12-standby-probe',), 'raw12_standby_probe', kind='diagnostic', group='raw12', conflicts=('raw12_video', 'nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'write_zrv_bench_video', 'write_zrv_bench_direct', 'write_zrv_bench_dual'), defines=('Z62_RAW12_STANDBY_PROBE',)),
+    Feature('raw12_hook_priority', ('--raw12-hook-priority',), 'raw12_hook_priority', kind='option', group='raw12', requires_any=('raw12_video', 'write_zrv_bench'), default=0),
+    Feature('raw12_hook_core', ('--raw12-hook-core',), 'raw12_hook_core', kind='option', group='raw12', requires_any=('raw12_video', 'write_zrv_bench'), default=1),
+    Feature('raw12_card_priority', ('--raw12-card-priority',), 'raw12_card_priority', kind='option', group='raw12', requires_any=('raw12_video', 'write_zrv_bench'), default=0),
+    Feature('raw12_card_core', ('--raw12-card-core',), 'raw12_card_core', kind='option', group='raw12', requires_any=('raw12_video', 'write_zrv_bench'), default=1),
     Feature('raw12_video_wide_dma', ('--raw12-video-wide-dma',), 'raw12_video_wide_dma', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_WIDE_DMA',)),
     Feature('raw12_video_advance2', ('--raw12-video-advance2',), 'raw12_video_advance2', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_ADVANCE2',)),
     Feature('raw12_video_pool_probe', ('--raw12-video-pool-probe',), 'raw12_video_pool_probe', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_POOL_PROBE',)),
-    Feature('opengate', ('--opengate',), 'opengate', group='recording', requires=('raw12_video',), defines=('Z62_WITH_OPENGATE',), experimental=True, description='OpenGate capture geometry (nightly)'),
-    Feature('opengate_mov', ('--opengate-mov',), 'opengate_mov', kind='subfeature', group='recording', requires=('opengate',), defines=('Z62_OPENGATE_MOV',), experimental=True),
-    Feature('nef_dump', ('--nef-dump',), 'nef_dump', kind='diagnostic', group='bench', conflicts=('raw12_video','write_bench','write_latency_bench','write_zrv_bench','menu_page_diag','menu_snapshot_diag'), defines=('Z62_NEF_DUMP',)),
-    Feature('write_bench', ('--write-bench',), 'write_bench', kind='benchmark', group='bench', conflicts=('raw12_video','nef_dump','write_latency_bench','write_zrv_bench','menu_page_diag','menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_BENCH',)),
-    Feature('write_bench_4k24', ('--write-bench-4k24',), 'write_bench_4k24', kind='benchmark', group='bench', implies=('write_bench',), defines=('Z62_RAW12_WRITE_BENCH_4K24',)),
-    Feature('write_latency_bench', ('--write-latency-bench',), 'write_latency_bench', kind='benchmark', group='bench', conflicts=('write_bench','write_bench_4k24','write_zrv_bench','raw12_video','nef_dump','menu_page_diag','menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_LATENCY_BENCH',)),
-    Feature('write_zrv_bench', ('--write-zrv-bench',), 'write_zrv_bench', kind='benchmark', group='bench', conflicts=('raw12_video','nef_dump','write_bench','write_latency_bench','menu_page_diag','menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_ZRV_BENCH',)),
-    Feature('write_zrv_bench_video', ('--write-zrv-bench-video',), 'write_zrv_bench_video', kind='benchmark', group='bench', implies=('write_zrv_bench',), defines=('Z62_RAW12_WRITE_ZRV_BENCH_VIDEO',)),
-    Feature('write_zrv_bench_direct', ('--write-zrv-bench-direct',), 'write_zrv_bench_direct', kind='benchmark', group='bench', implies=('write_zrv_bench',), defines=('Z62_RAW12_WRITE_ZRV_BENCH_DIRECT',)),
-    Feature('write_zrv_bench_dual', ('--write-zrv-bench-dual',), 'write_zrv_bench_dual', kind='benchmark', group='bench', implies=('write_zrv_bench_video','write_zrv_bench'), defines=('Z62_RAW12_WRITE_ZRV_BENCH_DUAL',)),
-    Feature('write_bench_volume', ('--write-bench-volume',), 'write_bench_volume', kind='option', group='bench'),
-    Feature('focus_probe', ('--focus-probe',), 'focus_probe', kind='diagnostic', group='core', implies=('portrait',), conflicts=('battery_percent',)),
-    Feature('menu_page_diag', ('--menu-page-diag',), 'menu_page_diag', kind='diagnostic', group='menu', conflicts=('portrait','evf','movie','video_rotation','focus_probe','grid','battery_percent','raw12_video')),
-    Feature('menu_snapshot_diag', ('--menu-snapshot-diag',), 'menu_snapshot_diag', kind='diagnostic', group='menu', requires=('no_module_config',), conflicts=('portrait','evf','movie','video_rotation','focus_probe','grid','battery_percent','raw12_video')),
-    Feature('menu_sdk_test', ('--menu-sdk-test',), 'menu_sdk_test', kind='diagnostic', group='menu', requires=('no_module_config',), conflicts=('portrait','evf','movie','video_rotation','focus_probe','grid','battery_percent','raw12_video','nef_dump','write_bench','write_latency_bench','write_zrv_bench','menu_page_diag','menu_snapshot_diag')),
-    Feature('raw_menu_test', ('--raw-menu-test',), 'raw_menu_test', kind='diagnostic', group='menu', conflicts=('raw12_video','nef_dump','write_bench','write_latency_bench','write_zrv_bench','menu_page_diag','menu_snapshot_diag','menu_sdk_test','battery_percent')),
+    Feature('opengate', ('--opengate',), 'opengate', group='opengate', requires=('raw12_video',), defines=('Z62_WITH_OPENGATE',), experimental=True, description='OpenGate capture geometry (nightly)'),
+    Feature('opengate_mov', ('--opengate-mov',), 'opengate_mov', kind='subfeature', group='opengate', requires=('opengate',), defines=('Z62_OPENGATE_MOV',), experimental=True),
+    Feature('nef_dump', ('--nef-dump',), 'nef_dump', kind='diagnostic', group='raw12', conflicts=('raw12_video', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_NEF_DUMP',)),
+    Feature('write_bench', ('--write-bench',), 'write_bench', kind='benchmark', group='benchmark', conflicts=('raw12_video', 'nef_dump', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_BENCH',)),
+    Feature('write_bench_4k24', ('--write-bench-4k24',), 'write_bench_4k24', kind='benchmark', group='benchmark', implies=('write_bench',), defines=('Z62_RAW12_WRITE_BENCH_4K24',)),
+    Feature('write_latency_bench', ('--write-latency-bench',), 'write_latency_bench', kind='benchmark', group='benchmark', conflicts=('write_bench', 'write_bench_4k24', 'write_zrv_bench', 'raw12_video', 'nef_dump', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_LATENCY_BENCH',)),
+    Feature('write_zrv_bench', ('--write-zrv-bench',), 'write_zrv_bench', kind='benchmark', group='benchmark', conflicts=('raw12_video', 'nef_dump', 'write_bench', 'write_latency_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_ZRV_BENCH',)),
+    Feature('write_zrv_bench_video', ('--write-zrv-bench-video',), 'write_zrv_bench_video', kind='benchmark', group='benchmark', implies=('write_zrv_bench',), defines=('Z62_RAW12_WRITE_ZRV_BENCH_VIDEO',)),
+    Feature('write_zrv_bench_direct', ('--write-zrv-bench-direct',), 'write_zrv_bench_direct', kind='benchmark', group='benchmark', implies=('write_zrv_bench',), defines=('Z62_RAW12_WRITE_ZRV_BENCH_DIRECT',)),
+    Feature('write_zrv_bench_dual', ('--write-zrv-bench-dual',), 'write_zrv_bench_dual', kind='benchmark', group='benchmark', implies=('write_zrv_bench_video', 'write_zrv_bench'), defines=('Z62_RAW12_WRITE_ZRV_BENCH_DUAL',)),
+    Feature('write_bench_volume', ('--write-bench-volume',), 'write_bench_volume', kind='option', group='benchmark', requires_any=('write_bench', 'write_latency_bench', 'write_zrv_bench'), default='auto'),
+    Feature('focus_probe', ('--focus-probe',), 'focus_probe', kind='diagnostic', group='focus', conflicts=('battery_percent',), implies=('portrait',)),
+    Feature('menu_page_diag', ('--menu-page-diag',), 'menu_page_diag', kind='diagnostic', group='menu', conflicts=('portrait', 'evf', 'movie', 'video_rotation', 'focus_probe', 'grid', 'battery_percent', 'raw12_video', 'menu_snapshot_diag')),
+    Feature('menu_snapshot_diag', ('--menu-snapshot-diag',), 'menu_snapshot_diag', kind='diagnostic', group='menu', requires=('no_module_config',), conflicts=('portrait', 'evf', 'movie', 'video_rotation', 'focus_probe', 'grid', 'battery_percent', 'raw12_video', 'menu_page_diag')),
+    Feature('menu_sdk_test', ('--menu-sdk-test',), 'menu_sdk_test', kind='diagnostic', group='menu', requires=('no_module_config',), conflicts=('portrait', 'evf', 'movie', 'video_rotation', 'focus_probe', 'grid', 'battery_percent', 'raw12_video', 'nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag')),
+    Feature('raw_menu_test', ('--raw-menu-test',), 'raw_menu_test', kind='diagnostic', group='menu', conflicts=('raw12_video', 'nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag', 'menu_sdk_test', 'battery_percent')),
     Feature('no_module_config', ('--no-module-config',), 'no_module_config', kind='build', group='core'),
     Feature('no_loaded_indicator', ('--no-loaded-indicator',), 'no_loaded_indicator', kind='build', group='core'),
-    Feature('portrait_popup_diag', ('--portrait-popup-diag',), 'portrait_popup_diag', kind='diagnostic', group='ui', requires=('raw12_video','portrait_live_invalidate_probe_hook')),
-    Feature('portrait_video_ui_diag', ('--portrait-video-ui-diag',), 'portrait_video_ui_diag', kind='diagnostic', group='ui', implies=('portrait_popup_diag',)),
+    Feature('portrait_popup_diag', ('--portrait-popup-diag',), 'portrait_popup_diag', kind='diagnostic', group='portrait', requires=('raw12_video', 'portrait_live_invalidate_probe_hook')),
+    Feature('portrait_video_ui_diag', ('--portrait-video-ui-diag',), 'portrait_video_ui_diag', kind='diagnostic', group='portrait', implies=('portrait_popup_diag',)),
 )
 FEATURE_BY_KEY = {feature.key: feature for feature in FEATURES}
 FEATURE_BY_FLAG = {flag: feature for feature in FEATURES for flag in feature.flags}
@@ -792,6 +813,8 @@ def _feature_active(feature: Feature, values: dict) -> bool:
     if feature.kind == 'option':
         if value is None or value is False:
             return False
+        if feature.default is not None:
+            return value != feature.default
         if feature.dest == 'write_bench_volume':
             return value != 'auto'
         return True
@@ -835,20 +858,69 @@ def validate_configuration(values: dict) -> list[str]:
         return [f'unknown profile: {profile}']
     active = resolve_features(values)
     errors: list[str] = []
+    exclusive: dict[str, list[str]] = {}
+    reported_conflicts: set[tuple[str, str]] = set()
     for key in sorted(active):
         feature = FEATURE_BY_KEY[key]
         for required in feature.requires:
             if required not in active:
                 errors.append(f'{feature.flags[0]} requires {FEATURE_BY_KEY[required].flags[0]}')
+        if feature.requires_any and not any(required in active for required in feature.requires_any):
+            choices = ' or '.join(FEATURE_BY_KEY[required].flags[0]
+                                  for required in feature.requires_any if required in FEATURE_BY_KEY)
+            errors.append(f'{feature.flags[0]} requires one of {choices}')
         for required_off in feature.requires_inactive:
             if required_off in active:
                 errors.append(f'{feature.flags[0]} cannot be used with {FEATURE_BY_KEY[required_off].flags[0]}')
         for conflict in feature.conflicts:
             if conflict in active and conflict != key:
-                # Report each pair once, using the lexicographically first feature.
-                if key < conflict:
+                pair = tuple(sorted((key, conflict)))
+                if pair not in reported_conflicts:
+                    reported_conflicts.add(pair)
                     errors.append(f'{feature.flags[0]} conflicts with {FEATURE_BY_KEY[conflict].flags[0]}')
+        if feature.exclusive_group:
+            exclusive.setdefault(feature.exclusive_group, []).append(key)
+        if feature.minimum is not None or feature.maximum is not None:
+            value = values.get(feature.dest)
+            if value is not None and not isinstance(value, bool):
+                if feature.minimum is not None and value < feature.minimum:
+                    errors.append(f'{feature.flags[0]} must be {feature.minimum}..{feature.maximum}')
+                elif feature.maximum is not None and value > feature.maximum:
+                    errors.append(f'{feature.flags[0]} must be {feature.minimum}..{feature.maximum}')
+    for group in sorted(exclusive):
+        keys = sorted(exclusive[group])
+        if len(keys) > 1:
+            flags = ' and '.join(FEATURE_BY_KEY[key].flags[0] for key in keys)
+            errors.append(f'{flags} are mutually exclusive')
     return errors
+
+
+def has_selected_feature(values: dict) -> bool:
+    """Return whether the configuration has an explicit feature or the config service."""
+    if not values.get('no_module_config'):
+        return True
+    active = resolve_features(values)
+    return any(FEATURE_BY_KEY[key].kind not in ('option', 'build') for key in active)
+
+
+def validate_feature_table() -> None:
+    keys = {feature.key for feature in FEATURES}
+    if len(keys) != len(FEATURES):
+        raise ValueError('duplicate feature key')
+    for feature in FEATURES:
+        if not feature.flags or not all(flag.startswith('--') for flag in feature.flags):
+            raise ValueError(f'{feature.key}: invalid flags')
+        if not feature.dest:
+            raise ValueError(f'{feature.key}: missing dest')
+        if feature.group not in GROUPS:
+            raise ValueError(f'{feature.key}: unknown group {feature.group!r}')
+        for target in feature.requires + feature.requires_any + feature.requires_inactive + feature.conflicts + feature.implies:
+            if target not in keys:
+                raise ValueError(f'{feature.key}: unknown feature reference {target!r}')
+        if feature.exclusive_group and not feature.exclusive_group.isidentifier():
+            raise ValueError(f'{feature.key}: invalid exclusive_group')
+        if feature.minimum is not None and feature.maximum is not None and feature.minimum > feature.maximum:
+            raise ValueError(f'{feature.key}: invalid option range')
 
 
 def main() -> None:
@@ -862,6 +934,7 @@ def main() -> None:
     validate_resources()
     validate_plugins()
     validate_profiles()
+    validate_feature_table()
     if args.write:
         resource_changed = write_resource_header()
         config_changed = write_config_header()

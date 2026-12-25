@@ -67,6 +67,28 @@ llvm-nm --version
 
 ## 3. 选择功能并构建 SD 模块
 
+### 命名 Profile
+
+`z62_extensions/tools/feature_table.py` 中的 `PROFILES` 定义命名构建集合：
+
+| Profile | 定位 | 当前内容 |
+| --- | --- | --- |
+| `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
+| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 不含 `opengate`/`opengate_mov`；其余当前稳定功能与 `nightly` 相同 |
+
+构建 profile：
+
+```sh
+python3 z62_extensions/tools/build.py --profile nightly \
+  --output artifacts/nightly/Z62APP.BIN --force
+python3 z62_extensions/tools/build.py --profile release \
+  --output artifacts/release/Z62APP.BIN --force
+```
+
+profile 可以与显式功能开关同时给出，最终启用功能是 profile 与显式开关的并集；manifest 的 `configuration.profile` 记录所选 profile。`.github/workflows/ci.yml` 在 PR/普通 push 下构建 `nightly` 和 `release`，`schedule` 只构建 `nightly`，`v*` tag 只构建 `release`。
+
+新增功能时先在 `feature_table.py` 的 `FEATURES` 登记（必须同时指定功能 `group`、依赖/冲突/隐含关系和选项范围），再加入 `nightly`；验证稳定后再加入 `release`。`build.py` 不再手写功能级依赖或互斥检查，所有约束统一由 `validate_configuration()` 校验；`FEATURES.group` 当前分为 `core`、`portrait`、`focus`、`waveform`、`grid`、`battery`、`recording`、`raw12`、`opengate`、`menu`、`benchmark`，用于按功能语义生成测试组合。`--profile` 的 `PROFILE_OPTIONS` 只用于 profile 默认选项，命令行显式选项优先。
+
 ### 功能参数
 
 功能依赖/冲突由 `z62_extensions/tools/feature_table.py` 中的声明式 `FEATURES` 表校验；菜单文本槽位、row id、配置键、hook 点和文本项也由同一文件的资源表统一分配，并生成 `z62_extensions/sdk/resource_ids.h`。配置项的默认值、类型/范围和访问器由同文件的 `CONFIG_KEYS` 表声明，生成 `z62_extensions/sdk/config_schema.h`（`z62_cfg_get_*` / `z62_cfg_set_*`）；插件不应直接调用 `z62_user_config_get/set` 或写死默认值。插件文件、初始化阶段和统一入口顺序由同文件的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 维护，并生成 `z62_extensions/plugins/plugins.generated.h`；插件入口使用 `sdk/plugin.h` 的 `Z62_PLUGIN_READY(name)` / `Z62_PLUGIN_INSTALL(name)` 约定。修改这些表后运行 `python3 z62_extensions/tools/feature_table.py --write`（`build.py` 也会自动同步并校验 `--check` 等价内容）。新增功能参数时必须同时加入 `FEATURES` 表，`tests/test_feature_table.py` 会检查所有 CLI 参数、资源 ID、配置 schema、插件文件和生成头文件是否覆盖、唯一且一致。

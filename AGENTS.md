@@ -21,7 +21,7 @@
 - 配置项必须在 `feature_table.py` 的 `CONFIG_KEYS` 中声明默认值、类型和范围；业务代码通过生成的 `z62_cfg_get_*` / `z62_cfg_set_*` 访问，不要在插件中直接调用 `z62_user_config_get/set` 或写死默认值（只有集中配置模块的批量保存可以使用 `z62_user_config_set_many`）。
 - 插件入口统一使用 `sdk/plugin.h` 的 `Z62_PLUGIN_READY(name)` / `Z62_PLUGIN_INSTALL(name)`；新增或调整插件文件和初始化顺序时，必须在 `feature_table.py` 的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 登记，而不是在 `extensions.c` 中手写功能级 `#if`。
 - `z62_extensions/sdk/` 只放跨功能复用的模块基础设施；单个功能的业务逻辑、hook 包装和功能私有头文件放在 `z62_extensions/plugins/`。构建同时使用 `-I sdk` 与 `-I plugins`。新增或删除 SDK 文件时同步更新 `z62_extensions/sdk/README.md`。
-- 新增功能必须同时加入 `FEATURES` 表；`tests/test_feature_table.py` 会检查构建参数覆盖、资源唯一性、槽位范围和生成头文件一致性。
+- 新增功能必须同时加入 `FEATURES` 表，并声明 `group`、依赖/冲突/隐含关系和选项范围；`build.py` 不再手写功能级校验。`tests/test_feature_table.py` 会检查构建参数覆盖、功能表引用、资源唯一性、槽位范围和生成头文件一致性。
 
 ## RAW 视频诊断工具
 
