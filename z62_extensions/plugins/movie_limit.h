@@ -35,7 +35,7 @@
 #if Z62_RAW12_VIDEO
 static z62_u32 movie_limit_raw_enabled(void)
 {
-    return z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u)!=0u;
+    return z62_raw12_enabled();
 }
 
 static z62_u32 movie_limit_raw_suppress_mov(void)

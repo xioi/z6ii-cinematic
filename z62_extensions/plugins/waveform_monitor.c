@@ -1,17 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 #include "z62.h"
 #include "plugin.h"
-#include "user_config.h"
-#include "resource_ids.h"
+#include "config_schema.h"
 
 #ifndef WORD
 #define WORD(a) (*(volatile z62_u32 *)(a))
 #define CALL(a, result, ...) ((result (*)(__VA_ARGS__))(a))
 #endif
 
-#define HISTOGRAM_PHOTO_CONFIG_KEY Z62_CFG_KEY_HIST_PHOTO
-#define HISTOGRAM_VIDEO_CONFIG_KEY Z62_CFG_KEY_HIST_VIDEO
-#define HISTOGRAM_PANEL_CONFIG_KEY Z62_CFG_KEY_HIST_PANEL
 #define HISTOGRAM_DISPLAY_HIST 0u
 #define HISTOGRAM_DISPLAY_WAVE 1u
 #define HISTOGRAM_DISPLAY_RGB 2u
@@ -170,7 +166,7 @@ static const struct wave_panel wave_panel_styles[3]={
 static z62_u32 wave_panel_style(void)
 {
     z62_u32 style=__atomic_load_n(&wave_panel_override,__ATOMIC_ACQUIRE);
-    if(style>2u) style=z62_user_config_get(HISTOGRAM_PANEL_CONFIG_KEY,0u);
+    if(style>2u) style=z62_cfg_get_hist_panel();
     return style<3u ? style : 0u;
 }
 
@@ -186,7 +182,7 @@ static void wave_panel_flush(void)
 {
     if(!__atomic_load_n(&wave_panel_dirty,__ATOMIC_ACQUIRE)) return;
     z62_u32 style=__atomic_load_n(&wave_panel_override,__ATOMIC_ACQUIRE);
-    if(z62_user_config_set(HISTOGRAM_PANEL_CONFIG_KEY,style)==Z62_USER_CONFIG_OK)
+    if(z62_cfg_set_hist_panel(style)==Z62_USER_CONFIG_OK)
         __atomic_store_n(&wave_panel_dirty,0u,__ATOMIC_RELEASE);
 }
 
@@ -397,27 +393,24 @@ static int wave_ready(void)
 
 z62_u32 histogram_photo_mode(void)
 {
-    z62_u32 mode=z62_user_config_get(HISTOGRAM_PHOTO_CONFIG_KEY,HISTOGRAM_DISPLAY_HIST);
-    return (mode==HISTOGRAM_DISPLAY_HIST || mode==HISTOGRAM_DISPLAY_WAVE ||
-            mode==HISTOGRAM_DISPLAY_RGB) ? mode : HISTOGRAM_DISPLAY_HIST;
+    return z62_cfg_get_hist_photo();
 }
 
 z62_u32 histogram_video_mode(void)
 {
-    z62_u32 mode=z62_user_config_get(HISTOGRAM_VIDEO_CONFIG_KEY,HISTOGRAM_DISPLAY_HIST);
-    return mode<=HISTOGRAM_DISPLAY_RAW ? mode : HISTOGRAM_DISPLAY_HIST;
+    return z62_cfg_get_hist_video();
 }
 
 z62_u32 histogram_set_photo_mode(z62_u32 mode)
 {
     if(mode>HISTOGRAM_DISPLAY_RGB) return 1u;
-    return z62_user_config_set(HISTOGRAM_PHOTO_CONFIG_KEY,mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
+    return z62_cfg_set_hist_photo(mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
 }
 
 z62_u32 histogram_set_video_mode(z62_u32 mode)
 {
     if(mode>HISTOGRAM_DISPLAY_RAW) return 1u;
-    return z62_user_config_set(HISTOGRAM_VIDEO_CONFIG_KEY,mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
+    return z62_cfg_set_hist_video(mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
 }
 
 static int hist_lcd_page(void)

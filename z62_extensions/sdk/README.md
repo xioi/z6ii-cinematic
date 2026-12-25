@@ -7,6 +7,7 @@
 | 文件 | 用途 | 修改注意 |
 | --- | --- | --- |
 | `resource_ids.h` | 统一资源 ID 表：动态菜单文本槽位、原生文本 ID、row id、配置键、hook 点和菜单 patch 目标 | **自动生成，不要手改**。修改 `../tools/feature_table.py` 后运行 `python3 z62_extensions/tools/feature_table.py --write` |
+| `config_schema.h` | 持久化配置的默认值、类型/范围校验和 `z62_cfg_get_*` / `z62_cfg_set_*` 访问器 | **自动生成，不要手改**。配置项在 `../tools/feature_table.py` 的 `CONFIG_KEYS` 表中声明，修改后运行 `--write` |
 | `plugin.h` | 统一插件入口宏：`Z62_PLUGIN_READY(name)` / `Z62_PLUGIN_INSTALL(name)` | 插件入口必须使用该约定；新增插件需在 `feature_table.py` 的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 登记 |
 | `z62.h` | Z6II 模块 ABI、`Z62_TARGET` 和 `z62_main()` 声明 | 修改 ABI 前确认加载器兼容 |
 | `module.ld` | 模块链接脚本和 BSS/镜像边界 | 改布局会影响模块加载和重定位 |
@@ -37,11 +38,11 @@
 
 ## 资源 ID 规则
 
-所有共享资源和插件组合由 `z62_extensions/tools/feature_table.py` 统一维护，并生成 `resource_ids.h` 与 `../plugins/plugins.generated.h`。新增资源时：
+所有共享资源、配置 schema 和插件组合由 `z62_extensions/tools/feature_table.py` 统一维护，并生成 `resource_ids.h`、`config_schema.h` 与 `../plugins/plugins.generated.h`。新增配置项或资源时：
 
-1. 在 `feature_table.py` 对应表中登记名称、数值、owner 和用途；
+1. 在 `feature_table.py` 对应表中登记名称、数值、owner、默认值、类型和合法范围（配置项使用 `CONFIG_KEYS`）；
 2. 运行 `python3 z62_extensions/tools/feature_table.py --write`；
-3. 在 C 代码中使用生成的 `Z62_*` 宏，不要直接写数字；
+3. 在 C 代码中使用生成的 `Z62_*` 宏和 `z62_cfg_get_*` / `z62_cfg_set_*` 访问器，不要直接写数字或散落默认值；
 4. 运行 `python3 -m unittest discover -s tests -p 'test_*.py' -q`，由 `tests/test_feature_table.py` 检查唯一性、范围和头文件同步。
 
 资源表包含以下类别：

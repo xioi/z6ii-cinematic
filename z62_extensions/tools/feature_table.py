@@ -5,7 +5,8 @@ This module is the single source of truth for:
   * feature metadata and dependency/conflict declarations used by build.py;
   * allocated menu text slots, row ids, config keys, hook points and text items;
   * plugin composition order and unified plugin entry points;
-  * the generated C headers sdk/resource_ids.h and plugins/plugins.generated.h.
+  * the generated C headers sdk/resource_ids.h, sdk/config_schema.h and
+    plugins/plugins.generated.h.
 
 Run `python3 z62_extensions/tools/feature_table.py --write` after editing the
 tables, or use --check to verify the generated header is in sync.
@@ -20,6 +21,7 @@ from typing import Iterable
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / 'sdk' / 'resource_ids.h'
 PLUGIN_HEADER = ROOT / 'plugins' / 'plugins.generated.h'
+CONFIG_HEADER = ROOT / 'sdk' / 'config_schema.h'
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,20 @@ class TextItem:
     owner: str
     page: str
     texts: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ConfigKey:
+    macro: str
+    name: str
+    value: int
+    owner: str
+    default: int
+    kind: str = 'u32'       # bool | enum | u32
+    minimum: int | None = None
+    maximum: int | None = None
+    allowed: tuple[int, ...] = ()
+    note: str = ''
 
 
 @dataclass(frozen=True)
@@ -166,8 +182,8 @@ FEATURES: tuple[Feature, ...] = (
     Feature('raw12_video_wide_dma', ('--raw12-video-wide-dma',), 'raw12_video_wide_dma', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_WIDE_DMA',)),
     Feature('raw12_video_advance2', ('--raw12-video-advance2',), 'raw12_video_advance2', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_ADVANCE2',)),
     Feature('raw12_video_pool_probe', ('--raw12-video-pool-probe',), 'raw12_video_pool_probe', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_POOL_PROBE',)),
-    Feature('opengate', ('--opengate',), 'opengate', group='recording', requires=('raw12_video',), defines=('Z62_WITH_OPENGATE',), description='OpenGate capture geometry'),
-    Feature('opengate_mov', ('--opengate-mov',), 'opengate_mov', kind='subfeature', group='recording', requires=('opengate',), defines=('Z62_OPENGATE_MOV',)),
+    Feature('opengate', ('--opengate',), 'opengate', group='recording', requires=('raw12_video',), defines=('Z62_WITH_OPENGATE',), experimental=True, description='OpenGate capture geometry (nightly)'),
+    Feature('opengate_mov', ('--opengate-mov',), 'opengate_mov', kind='subfeature', group='recording', requires=('opengate',), defines=('Z62_OPENGATE_MOV',), experimental=True),
     Feature('nef_dump', ('--nef-dump',), 'nef_dump', kind='diagnostic', group='bench', conflicts=('raw12_video','write_bench','write_latency_bench','write_zrv_bench','menu_page_diag','menu_snapshot_diag'), defines=('Z62_NEF_DUMP',)),
     Feature('write_bench', ('--write-bench',), 'write_bench', kind='benchmark', group='bench', conflicts=('raw12_video','nef_dump','write_latency_bench','write_zrv_bench','menu_page_diag','menu_snapshot_diag'), defines=('Z62_RAW12_WRITE_BENCH',)),
     Feature('write_bench_4k24', ('--write-bench-4k24',), 'write_bench_4k24', kind='benchmark', group='bench', implies=('write_bench',), defines=('Z62_RAW12_WRITE_BENCH_4K24',)),
@@ -189,6 +205,33 @@ FEATURES: tuple[Feature, ...] = (
 )
 FEATURE_BY_KEY = {feature.key: feature for feature in FEATURES}
 FEATURE_BY_FLAG = {flag: feature for feature in FEATURES for flag in feature.flags}
+
+# Named build profiles. `nightly` may include experimental features once they
+# exist; `release` must remain the stable/release-validated feature set.
+PROFILES: dict[str, tuple[str, ...]] = {
+    'nightly': (
+        'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',
+        'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
+        'raw12_video_direct_write', 'raw12_video_advance2',
+        'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
+    ),
+    'release': (
+        'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',
+        'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
+        'raw12_video_direct_write', 'raw12_video_advance2',
+        'raw12_video_mxic_window', 'raw12_video_mxic_test',
+    ),
+}
+PROFILE_OPTIONS: dict[str, dict[str, int | str | bool]] = {
+    'nightly': {
+        'raw12_hook_priority': 8, 'raw12_hook_core': 1,
+        'raw12_card_priority': 10, 'raw12_card_core': 2,
+    },
+    'release': {
+        'raw12_hook_priority': 8, 'raw12_hook_core': 1,
+        'raw12_card_priority': 10, 'raw12_card_core': 2,
+    },
+}
 
 
 # ---------------------------------------------------------------------------
@@ -299,22 +342,85 @@ ROW_IDS: tuple[Resource, ...] = (
     Resource('Z62_ROW_ID_ROTATION_ENABLE', 0x2fe0, 'portrait', 'rotation enable row'),
 )
 
-CONFIG_KEYS: tuple[Resource, ...] = (
-    Resource('Z62_CFG_KEY_PROFILE_BASE', 0x5a620000, 'portrait', 'profile config base; keys 0..24 reserved'),
-    Resource('Z62_CFG_KEY_HIST_PHOTO', 0x5a620019, 'waveform', 'photo histogram/waveform mode'),
-    Resource('Z62_CFG_KEY_FRAMING_GUIDE', 0x5a62001a, 'waveform', 'framing guide mode'),
-    Resource('Z62_CFG_KEY_EI', 0x5a62001b, 'ei', 'exposure index step'),
-    Resource('Z62_CFG_KEY_HIST_VIDEO', 0x5a62001c, 'waveform', 'video histogram/waveform mode'),
-    Resource('Z62_CFG_KEY_HIST_PANEL', 0x5a62001d, 'waveform', 'waveform panel size'),
-    Resource('Z62_CFG_KEY_RAW12_ENABLE', 0x5a620100, 'raw12', 'RAW video enable'),
-    Resource('Z62_CFG_KEY_RAW12_BIT_DEPTH', 0x5a620101, 'raw12', 'RAW bit depth (legacy/menu compatibility)'),
-    Resource('Z62_CFG_KEY_RAW12_VOLUME', 0x5a620102, 'raw12', 'ZRV target volume'),
-    Resource('Z62_CFG_KEY_RAW12_SUPPRESS_MOV', 0x5a620103, 'raw12', 'Suppress MOV recording'),
-    Resource('Z62_CFG_KEY_OPENGATE', 0x5a620104, 'opengate', 'OpenGate kind (0..5)'),
-    Resource('Z62_CFG_KEY_RAW12_FILE_SEQ', 0x5a620105, 'raw12', 'ZRV filename sequence'),
-    Resource('Z62_CFG_KEY_BATTERY', 0x42505431, 'battery_percent', 'legacy battery percent key (BPT1)'),
+CONFIG_KEYS: tuple[ConfigKey, ...] = (
+    # Profile config block: key 0 is the record marker, keys 1..24 are the
+    # fields of struct z62_config in sdk/config.h.
+    ConfigKey('Z62_CFG_KEY_PROFILE_BASE', 'profile_marker', 0x5a620000, 'portrait',
+              0, 'u32', note='profile config marker slot (key 0; keys 0..24 reserved)'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_GRID_STYLE', 'profile_grid_style', 0x5a620001, 'portrait',
+              0xffffffff, 'enum', allowed=(0xffffffff, 0, 1, 2, 3, 4),
+              note='profile grid style; 0xffffffff = unset'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_AUTO_ROTATE', 'profile_auto_rotate', 0x5a620002, 'portrait',
+              1, 'bool', note='profile auto rotate'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_PHOTO_ZEBRA_PATTERN', 'profile_photo_zebra_pattern',
+              0x5a620003, 'portrait', 0, 'u32', note='profile photo zebra pattern'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_PHOTO_ZEBRA_THRESHOLD', 'profile_photo_zebra_threshold',
+              0x5a620004, 'portrait', 1, 'u32', note='profile photo zebra threshold'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_DISP_ENABLED', 'profile_disp_enabled', 0x5a620005, 'portrait',
+              31, 'u32', note='profile DISP page enable bitmask'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_DISP_COMPONENT0', 'profile_disp_component0', 0x5a620006, 'portrait',
+              3, 'u32', note='profile DISP page 0 components'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_DISP_COMPONENT1', 'profile_disp_component1', 0x5a620007, 'portrait',
+              1, 'u32', note='profile DISP page 1 components'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_DISP_COMPONENT2', 'profile_disp_component2', 0x5a620008, 'portrait',
+              10, 'u32', note='profile DISP page 2 components'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_DISP_COMPONENT3', 'profile_disp_component3', 0x5a620009, 'portrait',
+              21, 'u32', note='profile DISP page 3 components'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_AF_SHORTCUT0', 'profile_af_shortcut0', 0x5a62000a, 'portrait',
+              0, 'u32', note='profile AF shortcut 0'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_AF_SHORTCUT1', 'profile_af_shortcut1', 0x5a62000b, 'portrait',
+              0, 'u32', note='profile AF shortcut 1'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_AF_SHORTCUT2', 'profile_af_shortcut2', 0x5a62000c, 'portrait',
+              0, 'u32', note='profile AF shortcut 2'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_AF_SHORTCUT3', 'profile_af_shortcut3', 0x5a62000d, 'portrait',
+              0, 'u32', note='profile AF shortcut 3'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_AF_SHORTCUT4', 'profile_af_shortcut4', 0x5a62000e, 'portrait',
+              0, 'u32', note='profile AF shortcut 4'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_WIFI_REGION', 'profile_wifi_region', 0x5a62000f, 'portrait',
+              2, 'enum', minimum=0, maximum=2, note='profile Wi-Fi region'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_WIFI_80MHZ', 'profile_wifi_80mhz', 0x5a620010, 'portrait',
+              0, 'u32', note='profile Wi-Fi 80 MHz setting'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_SOUND_CHOICE', 'profile_sound_choice', 0x5a620011, 'portrait',
+              0, 'u32', note='profile shutter sound choice'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_SOUND_EVERY_FRAME', 'profile_sound_every_frame',
+              0x5a620012, 'portrait', 1, 'bool', note='profile sound every frame'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_SOUND_VOLUME', 'profile_sound_volume', 0x5a620013, 'portrait',
+              5, 'enum', minimum=0, maximum=5, note='profile sound volume'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_PLAYBACK_FILTER', 'profile_playback_filter', 0x5a620014, 'portrait',
+              0, 'u32', note='profile playback filter'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_WIDE_AF0', 'profile_wide_af0', 0x5a620015, 'portrait',
+              0x11414, 'u32', note='profile wide AF box 0'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_WIDE_AF1', 'profile_wide_af1', 0x5a620016, 'portrait',
+              0x21414, 'u32', note='profile wide AF box 1'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_WIDE_AF_SELECTED', 'profile_wide_af_selected',
+              0x5a620017, 'portrait', 0, 'u32', note='profile wide AF selected box'),
+    ConfigKey('Z62_CFG_KEY_PROFILE_PIXEL_SHIFT', 'profile_pixel_shift', 0x5a620018, 'portrait',
+              0x20000, 'u32', note='profile pixel shift timing'),
+    ConfigKey('Z62_CFG_KEY_HIST_PHOTO', 'hist_photo', 0x5a620019, 'waveform',
+              0, 'enum', minimum=0, maximum=2, note='photo histogram/waveform mode'),
+    ConfigKey('Z62_CFG_KEY_FRAMING_GUIDE', 'framing_guide', 0x5a62001a, 'waveform',
+              0, 'enum', minimum=0, maximum=5, note='framing guide mode'),
+    ConfigKey('Z62_CFG_KEY_EI', 'ei_step', 0x5a62001b, 'ei',
+              0, 'u32', note='exposure index step; legacy absolute values normalized by exposure_index'),
+    ConfigKey('Z62_CFG_KEY_HIST_VIDEO', 'hist_video', 0x5a62001c, 'waveform',
+              0, 'enum', minimum=0, maximum=3, note='video histogram/waveform mode'),
+    ConfigKey('Z62_CFG_KEY_HIST_PANEL', 'hist_panel', 0x5a62001d, 'waveform',
+              0, 'enum', minimum=0, maximum=2, note='waveform panel size'),
+    ConfigKey('Z62_CFG_KEY_RAW12_ENABLE', 'raw12_enable', 0x5a620100, 'raw12',
+              0, 'bool', note='RAW video enable'),
+    ConfigKey('Z62_CFG_KEY_RAW12_BIT_DEPTH', 'raw12_bit_depth', 0x5a620101, 'raw12',
+              12, 'u32', note='RAW bit depth (legacy/menu compatibility)'),
+    ConfigKey('Z62_CFG_KEY_RAW12_VOLUME', 'raw12_volume', 0x5a620102, 'raw12',
+              0, 'enum', minimum=0, maximum=2, note='ZRV target volume'),
+    ConfigKey('Z62_CFG_KEY_RAW12_SUPPRESS_MOV', 'raw12_suppress_mov', 0x5a620103, 'raw12',
+              0, 'bool', note='Suppress MOV recording'),
+    ConfigKey('Z62_CFG_KEY_OPENGATE', 'opengate', 0x5a620104, 'opengate',
+              0, 'enum', minimum=0, maximum=5, note='OpenGate kind (0..5)'),
+    ConfigKey('Z62_CFG_KEY_RAW12_FILE_SEQ', 'raw12_file_seq', 0x5a620105, 'raw12',
+              0, 'u32', note='ZRV filename sequence'),
+    ConfigKey('Z62_CFG_KEY_BATTERY', 'battery_percent', 0x42505431, 'battery_percent',
+              0, 'bool', note='legacy battery percent key (BPT1)'),
 )
-
 HOOK_POINTS: tuple[Resource, ...] = (
     Resource('Z62_HOOK_DISPATCH_PRIMARY', 0xc1d02098, 'grid', 'primary GUI dispatch slot'),
     Resource('Z62_HOOK_DISPATCH_SECONDARY', 0xc1d0da44, 'grid', 'secondary GUI dispatch slot'),
@@ -372,6 +478,119 @@ def validate_resources() -> None:
         raise ValueError('slots 255..259 are reserved for setup root rows')
     if len({item.slot for item in TEXT_ITEMS}) != len(TEXT_ITEMS):
         raise ValueError('text items must use unique slots')
+    validate_config_keys()
+
+
+def _config_value_valid(key: ConfigKey, value: int) -> bool:
+    if key.kind == 'bool':
+        return value in (0, 1)
+    if key.kind == 'enum':
+        if key.allowed:
+            return value in key.allowed
+        if key.minimum is not None and value < key.minimum:
+            return False
+        if key.maximum is not None and value > key.maximum:
+            return False
+    return True
+
+
+def validate_config_keys() -> None:
+    names: set[str] = set()
+    for key in CONFIG_KEYS:
+        if not key.macro.startswith('Z62_CFG_KEY_'):
+            raise ValueError(f'config key macro must start with Z62_CFG_KEY_: {key.macro}')
+        if not key.name or not key.name.replace('_', 'a').isalnum() or not key.name[0].isalpha():
+            raise ValueError(f'invalid config key name: {key.name!r}')
+        if not key.name.islower():
+            raise ValueError(f'config key name must be lowercase: {key.name!r}')
+        if key.name in names:
+            raise ValueError(f'duplicate config key name: {key.name}')
+        names.add(key.name)
+        if key.kind not in ('bool', 'enum', 'u32'):
+            raise ValueError(f'unknown config kind {key.kind!r} for {key.name}')
+        if key.kind == 'enum':
+            if key.allowed and (key.minimum is not None or key.maximum is not None):
+                raise ValueError(f'{key.name}: use allowed or minimum/maximum, not both')
+            if key.minimum is not None and key.maximum is not None and key.minimum > key.maximum:
+                raise ValueError(f'{key.name}: invalid min/max range')
+        elif key.allowed or key.minimum is not None or key.maximum is not None:
+            raise ValueError(f'{key.name}: {key.kind} keys cannot declare a range')
+        if not _config_value_valid(key, key.default):
+            raise ValueError(f'{key.name}: default {key.default:#x} outside schema range')
+
+
+def _c_u32(value: int) -> str:
+    return f'{value}u' if value < 10 else f'{value:#x}u'
+
+
+def _config_valid_expression(key: ConfigKey) -> str:
+    if key.kind == 'bool':
+        return 'value<=1u'
+    if key.kind == 'enum':
+        if key.allowed:
+            return '(' + ' || '.join(f'value=={_c_u32(value)}' for value in key.allowed) + ')'
+        parts = []
+        if key.minimum is not None and key.minimum > 0:
+            parts.append(f'value>={_c_u32(key.minimum)}')
+        if key.maximum is not None:
+            parts.append(f'value<={_c_u32(key.maximum)}')
+        return ' && '.join(parts) if parts else '1'
+    return '1'
+
+
+def _render_config_header() -> str:
+    validate_config_keys()
+    lines = [
+        '/* SPDX-License-Identifier: MIT',
+        ' * Auto-generated by z62_extensions/tools/feature_table.py; do not edit.',
+        ' */',
+        '#ifndef Z62_CONFIG_SCHEMA_H',
+        '#define Z62_CONFIG_SCHEMA_H',
+        '#include "user_config.h"',
+        '#include "resource_ids.h"',
+        '',
+        '/* Defaults and typed accessors for every persisted config key. */',
+    ]
+    for key in CONFIG_KEYS:
+        lines.append(
+            f'#define Z62_CFG_DEFAULT_{key.name.upper()} {_c_u32(key.default)}'
+            f' /* {key.owner}: {key.note} */')
+    lines.append('')
+    for key in CONFIG_KEYS:
+        default = f'Z62_CFG_DEFAULT_{key.name.upper()}'
+        valid = f'z62_cfg_valid_{key.name}'
+        condition = _config_valid_expression(key)
+        valid_body = '1u' if condition == '1' else f'({condition}) ? 1u : 0u'
+        lines += [
+            f'static inline z62_u32 {valid}(z62_u32 value)',
+            '{',
+            f'    (void)value;',
+            f'    return {valid_body};',
+            '}',
+            f'static inline z62_u32 z62_cfg_get_{key.name}(void)',
+            '{',
+        ]
+        if key.kind == 'bool':
+            lines.append(
+                f'    return z62_user_config_get({key.macro},{default})!=0u ? 1u : 0u;')
+        elif condition == '1':
+            lines.append(f'    return z62_user_config_get({key.macro},{default});')
+        else:
+            lines += [
+                f'    z62_u32 value=z62_user_config_get({key.macro},{default});',
+                f'    return {valid}(value) ? value : {default};',
+            ]
+        lines += [
+            '}',
+            f'static inline z62_u32 z62_cfg_set_{key.name}(z62_u32 value)',
+            '{',
+        ]
+        if condition != '1':
+            lines.append(f'    if(!{valid}(value)) return 1u;')
+        lines.append(f'    return z62_user_config_set({key.macro},value);')
+        lines += ['}', '']
+    lines += ['#endif', '']
+    return '\n'.join(lines)
 
 
 def _render_header() -> str:
@@ -515,6 +734,26 @@ def check_resource_header() -> None:
         raise SystemExit('sdk/resource_ids.h is stale; run: python3 z62_extensions/tools/feature_table.py --write')
 
 
+def render_config_header() -> str:
+    return _render_config_header()
+
+
+def write_config_header() -> bool:
+    content = render_config_header()
+    old = CONFIG_HEADER.read_text(encoding='utf-8') if CONFIG_HEADER.exists() else None
+    if old == content:
+        return False
+    CONFIG_HEADER.write_text(content, encoding='utf-8')
+    return True
+
+
+def check_config_header() -> None:
+    content = render_config_header()
+    if not CONFIG_HEADER.exists() or CONFIG_HEADER.read_text(encoding='utf-8') != content:
+        raise SystemExit(
+            'sdk/config_schema.h is stale; run: python3 z62_extensions/tools/feature_table.py --write')
+
+
 def render_plugins_header() -> str:
     return _render_plugins_header()
 
@@ -537,12 +776,14 @@ def check_plugins_header() -> None:
 
 def write_generated_headers() -> bool:
     resource_changed = write_resource_header()
+    config_changed = write_config_header()
     plugins_changed = write_plugins_header()
-    return resource_changed or plugins_changed
+    return resource_changed or config_changed or plugins_changed
 
 
 def check_generated_headers() -> None:
     check_resource_header()
+    check_config_header()
     check_plugins_header()
 
 
@@ -557,9 +798,24 @@ def _feature_active(feature: Feature, values: dict) -> bool:
     return bool(value)
 
 
-def validate_configuration(values: dict) -> list[str]:
-    """Return human-readable dependency/conflict errors for a parsed build config."""
+def validate_profiles() -> None:
+    for name, features in PROFILES.items():
+        if not features:
+            raise ValueError(f'profile {name!r} has no features')
+        for key in features:
+            if key not in FEATURE_BY_KEY:
+                raise ValueError(f'profile {name!r} references unknown feature {key!r}')
+        for key in PROFILE_OPTIONS.get(name, {}):
+            if key not in FEATURE_BY_KEY:
+                raise ValueError(f'profile {name!r} references unknown option {key!r}')
+
+
+def resolve_features(values: dict) -> set[str]:
+    """Return active feature keys after profile selection and implications."""
     active = {f.key for f in FEATURES if _feature_active(f, values)}
+    profile = values.get('profile')
+    if profile:
+        active.update(PROFILES.get(profile, ()))
     changed = True
     while changed:
         changed = False
@@ -569,6 +825,15 @@ def validate_configuration(values: dict) -> list[str]:
                 if implied not in active and implied in FEATURE_BY_KEY:
                     active.add(implied)
                     changed = True
+    return active
+
+
+def validate_configuration(values: dict) -> list[str]:
+    """Return human-readable dependency/conflict errors for a parsed build config."""
+    profile = values.get('profile')
+    if profile and profile not in PROFILES:
+        return [f'unknown profile: {profile}']
+    active = resolve_features(values)
     errors: list[str] = []
     for key in sorted(active):
         feature = FEATURE_BY_KEY[key]
@@ -589,7 +854,7 @@ def validate_configuration(values: dict) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true',
-                        help='write sdk/resource_ids.h and plugins/plugins.generated.h from the table')
+                        help='write sdk/resource_ids.h, sdk/config_schema.h and plugins/plugins.generated.h from the table')
     parser.add_argument('--check', action='store_true',
                         help='verify generated headers are in sync')
     parser.add_argument('--list-features', action='store_true', help='print the declarative feature table')
@@ -599,8 +864,10 @@ def main() -> None:
     validate_profiles()
     if args.write:
         resource_changed = write_resource_header()
+        config_changed = write_config_header()
         plugins_changed = write_plugins_header()
         print('resource_ids.h updated' if resource_changed else 'resource_ids.h already up to date')
+        print('config_schema.h updated' if config_changed else 'config_schema.h already up to date')
         print('plugins.generated.h updated' if plugins_changed else 'plugins.generated.h already up to date')
     if args.check:
         check_generated_headers()

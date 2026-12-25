@@ -18,8 +18,7 @@ static z62_u32 ms_opens;
 
 static z62_u32 ms_want(void)
 {
-    return z62_raw12_suppress_mov() &&
-           z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u);
+    return z62_raw12_suppress_mov() && z62_raw12_enabled();
 }
 
 static int ms_open(const void *context,z62_u32 mode)

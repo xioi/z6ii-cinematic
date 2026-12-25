@@ -136,7 +136,7 @@ static z62_u32 og_video_stock_pick(z62_u32 index,z62_u32 a,z62_u32 b,z62_u32 c,z
     if(!z62_opengate_mode() && !og_active && !og_armed && !og_video_pending_action)
         return ((z62_u32 (*)(z62_u32,z62_u32,z62_u32,z62_u32))
                 og_video_pick_original[index])(a,b,c,d);
-    z62_u32 result=z62_user_config_set(Z62_OPENGATE_CONFIG_KEY,0u);
+    z62_u32 result=z62_cfg_set_opengate(0u);
     if(result!=Z62_USER_CONFIG_OK) return result;
     og_video_pending_stock=index;
     og_video_pending_action=OG_VIDEO_ACTION_STOCK;
@@ -163,7 +163,7 @@ static const z62_u32 og_video_stock_wrappers[OG_VIDEO_ROW_COUNT]={
 
 static z62_u32 og_video_opengate_pick_kind(z62_u32 kind)
 {
-    z62_u32 result=z62_user_config_set(Z62_OPENGATE_CONFIG_KEY,kind);
+    z62_u32 result=z62_cfg_set_opengate(kind);
     if(result!=Z62_USER_CONFIG_OK) return 1;
     og_video_pending_stock=0xffffffffu;
     og_video_pending_action=OG_VIDEO_ACTION_OPENGATE;

@@ -21,7 +21,7 @@ static void z62_grid_settings_save(z62_u32 style)
 #else
 #if Z62_HUB
     /* Do not rewrite unrelated settings from a stale startup snapshot. */
-    const z62_u32 keys[]={Z62_CONFIG_USER_KEY_BASE,Z62_CONFIG_USER_KEY_BASE+1};
+    const z62_u32 keys[]={Z62_CFG_KEY_PROFILE_BASE,Z62_CFG_KEY_PROFILE_GRID_STYLE};
     const z62_u32 values[]={Z62_CONFIG_USER_MARKER,style};
     z62_u32 result=z62_user_config_set_many(keys,values,2);
     if(result==Z62_USER_CONFIG_OK) z62_config_current.grid_style=style;

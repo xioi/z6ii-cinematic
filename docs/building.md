@@ -69,7 +69,7 @@ llvm-nm --version
 
 ### 功能参数
 
-功能依赖/冲突由 `z62_extensions/tools/feature_table.py` 中的声明式 `FEATURES` 表校验；菜单文本槽位、row id、配置键、hook 点和文本项也由同一文件的资源表统一分配，并生成 `z62_extensions/sdk/resource_ids.h`。插件文件、初始化阶段和统一入口顺序由同文件的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 维护，并生成 `z62_extensions/plugins/plugins.generated.h`；插件入口使用 `sdk/plugin.h` 的 `Z62_PLUGIN_READY(name)` / `Z62_PLUGIN_INSTALL(name)` 约定。修改这些表后运行 `python3 z62_extensions/tools/feature_table.py --write`（`build.py` 也会自动同步并校验 `--check` 等价内容）。新增功能参数时必须同时加入 `FEATURES` 表，`tests/test_feature_table.py` 会检查所有 CLI 参数、资源 ID、插件文件和生成头文件是否覆盖、唯一且一致。
+功能依赖/冲突由 `z62_extensions/tools/feature_table.py` 中的声明式 `FEATURES` 表校验；菜单文本槽位、row id、配置键、hook 点和文本项也由同一文件的资源表统一分配，并生成 `z62_extensions/sdk/resource_ids.h`。配置项的默认值、类型/范围和访问器由同文件的 `CONFIG_KEYS` 表声明，生成 `z62_extensions/sdk/config_schema.h`（`z62_cfg_get_*` / `z62_cfg_set_*`）；插件不应直接调用 `z62_user_config_get/set` 或写死默认值。插件文件、初始化阶段和统一入口顺序由同文件的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 维护，并生成 `z62_extensions/plugins/plugins.generated.h`；插件入口使用 `sdk/plugin.h` 的 `Z62_PLUGIN_READY(name)` / `Z62_PLUGIN_INSTALL(name)` 约定。修改这些表后运行 `python3 z62_extensions/tools/feature_table.py --write`（`build.py` 也会自动同步并校验 `--check` 等价内容）。新增功能参数时必须同时加入 `FEATURES` 表，`tests/test_feature_table.py` 会检查所有 CLI 参数、资源 ID、配置 schema、插件文件和生成头文件是否覆盖、唯一且一致。
 
 | 参数 | 功能 | 依赖 |
 | --- | --- | --- |

@@ -2464,7 +2464,7 @@ static void og_external_preset_release(z62_u32 tt)
     og_status=OG_STATUS_OFF;
     og_preset_bypass=1u;
     og_external_preset_count=0u;
-    z62_user_config_set(Z62_OPENGATE_CONFIG_KEY,0u);
+    (void)z62_cfg_set_opengate(0u);
 }
 
 static z62_u32 og_external_preset_changed(void)

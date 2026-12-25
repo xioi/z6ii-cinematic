@@ -111,10 +111,34 @@
 
 /* Persistent user-config keys. */
 #define Z62_CFG_KEY_PROFILE_COUNT 25u
-#define Z62_CFG_KEY_PROFILE_BASE 0x5a620000u /* portrait: profile config base; keys 0..24 reserved */
+#define Z62_CFG_KEY_PROFILE_BASE 0x5a620000u /* portrait: profile config marker slot (key 0; keys 0..24 reserved) */
+#define Z62_CFG_KEY_PROFILE_GRID_STYLE 0x5a620001u /* portrait: profile grid style; 0xffffffff = unset */
+#define Z62_CFG_KEY_PROFILE_AUTO_ROTATE 0x5a620002u /* portrait: profile auto rotate */
+#define Z62_CFG_KEY_PROFILE_PHOTO_ZEBRA_PATTERN 0x5a620003u /* portrait: profile photo zebra pattern */
+#define Z62_CFG_KEY_PROFILE_PHOTO_ZEBRA_THRESHOLD 0x5a620004u /* portrait: profile photo zebra threshold */
+#define Z62_CFG_KEY_PROFILE_DISP_ENABLED 0x5a620005u /* portrait: profile DISP page enable bitmask */
+#define Z62_CFG_KEY_PROFILE_DISP_COMPONENT0 0x5a620006u /* portrait: profile DISP page 0 components */
+#define Z62_CFG_KEY_PROFILE_DISP_COMPONENT1 0x5a620007u /* portrait: profile DISP page 1 components */
+#define Z62_CFG_KEY_PROFILE_DISP_COMPONENT2 0x5a620008u /* portrait: profile DISP page 2 components */
+#define Z62_CFG_KEY_PROFILE_DISP_COMPONENT3 0x5a620009u /* portrait: profile DISP page 3 components */
+#define Z62_CFG_KEY_PROFILE_AF_SHORTCUT0 0x5a62000au /* portrait: profile AF shortcut 0 */
+#define Z62_CFG_KEY_PROFILE_AF_SHORTCUT1 0x5a62000bu /* portrait: profile AF shortcut 1 */
+#define Z62_CFG_KEY_PROFILE_AF_SHORTCUT2 0x5a62000cu /* portrait: profile AF shortcut 2 */
+#define Z62_CFG_KEY_PROFILE_AF_SHORTCUT3 0x5a62000du /* portrait: profile AF shortcut 3 */
+#define Z62_CFG_KEY_PROFILE_AF_SHORTCUT4 0x5a62000eu /* portrait: profile AF shortcut 4 */
+#define Z62_CFG_KEY_PROFILE_WIFI_REGION 0x5a62000fu /* portrait: profile Wi-Fi region */
+#define Z62_CFG_KEY_PROFILE_WIFI_80MHZ 0x5a620010u /* portrait: profile Wi-Fi 80 MHz setting */
+#define Z62_CFG_KEY_PROFILE_SOUND_CHOICE 0x5a620011u /* portrait: profile shutter sound choice */
+#define Z62_CFG_KEY_PROFILE_SOUND_EVERY_FRAME 0x5a620012u /* portrait: profile sound every frame */
+#define Z62_CFG_KEY_PROFILE_SOUND_VOLUME 0x5a620013u /* portrait: profile sound volume */
+#define Z62_CFG_KEY_PROFILE_PLAYBACK_FILTER 0x5a620014u /* portrait: profile playback filter */
+#define Z62_CFG_KEY_PROFILE_WIDE_AF0 0x5a620015u /* portrait: profile wide AF box 0 */
+#define Z62_CFG_KEY_PROFILE_WIDE_AF1 0x5a620016u /* portrait: profile wide AF box 1 */
+#define Z62_CFG_KEY_PROFILE_WIDE_AF_SELECTED 0x5a620017u /* portrait: profile wide AF selected box */
+#define Z62_CFG_KEY_PROFILE_PIXEL_SHIFT 0x5a620018u /* portrait: profile pixel shift timing */
 #define Z62_CFG_KEY_HIST_PHOTO 0x5a620019u /* waveform: photo histogram/waveform mode */
 #define Z62_CFG_KEY_FRAMING_GUIDE 0x5a62001au /* waveform: framing guide mode */
-#define Z62_CFG_KEY_EI 0x5a62001bu /* ei: exposure index step */
+#define Z62_CFG_KEY_EI 0x5a62001bu /* ei: exposure index step; legacy absolute values normalized by exposure_index */
 #define Z62_CFG_KEY_HIST_VIDEO 0x5a62001cu /* waveform: video histogram/waveform mode */
 #define Z62_CFG_KEY_HIST_PANEL 0x5a62001du /* waveform: waveform panel size */
 #define Z62_CFG_KEY_RAW12_ENABLE 0x5a620100u /* raw12: RAW video enable */

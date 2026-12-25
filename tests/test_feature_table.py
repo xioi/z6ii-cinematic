@@ -1,4 +1,5 @@
 import ast
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -65,6 +66,27 @@ class FeatureTableTests(unittest.TestCase):
         )
         self.assertTrue(any(e.phase == 'preconfig' for e in feature_table.PLUGIN_ENTRIES))
         self.assertTrue(any(e.phase == 'install' for e in feature_table.PLUGIN_ENTRIES))
+
+    def test_generated_config_header_is_in_sync(self):
+        feature_table.validate_config_keys()
+        self.assertEqual(
+            (ROOT / 'z62_extensions' / 'sdk' / 'config_schema.h').read_text(encoding='utf-8'),
+            feature_table.render_config_header(),
+        )
+        for key in feature_table.CONFIG_KEYS:
+            self.assertTrue(key.macro.startswith('Z62_CFG_KEY_'))
+            self.assertIn(f'z62_cfg_get_{key.name}', feature_table.render_config_header())
+            self.assertIn(f'z62_cfg_set_{key.name}', feature_table.render_config_header())
+
+    def test_config_access_is_centralized(self):
+        pattern = re.compile(r'\bz62_user_config_(get|set)\s*\(')
+        for path in list((ROOT / 'z62_extensions' / 'plugins').glob('*.c')) + \
+                list((ROOT / 'z62_extensions' / 'plugins').glob('*.h')):
+            if path.name == 'plugins.generated.h':
+                continue
+            self.assertIsNone(pattern.search(path.read_text(encoding='utf-8')), str(path))
+        self.assertIsNone(pattern.search(
+            (ROOT / 'z62_extensions' / 'sdk' / 'config.h').read_text(encoding='utf-8')))
 
     def test_configuration_validation_examples(self):
         def features(**kwargs):

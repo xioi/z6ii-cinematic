@@ -31,7 +31,6 @@
 static struct z62_menu_storage module_config_menu;
 static z62_u32 module_config_installed;
 #ifdef Z62_BATTERY_PERCENT
-#define BATTERY_CONFIG_KEY Z62_CFG_KEY_BATTERY
 static z62_u32 battery_on, battery_row;
 static struct z62_native_menu battery_page;
 
@@ -42,8 +41,8 @@ static z62_u32 battery_enabled(void)
 
 static z62_u32 battery_apply(z62_u32 enabled)
 {
-    if(z62_user_config_set(BATTERY_CONFIG_KEY,enabled)!=Z62_USER_CONFIG_OK) return 1;
-    __atomic_store_n(&battery_on,enabled,__ATOMIC_RELEASE);
+    if(z62_cfg_set_battery_percent(enabled?1u:0u)!=Z62_USER_CONFIG_OK) return 1;
+    __atomic_store_n(&battery_on,enabled?1u:0u,__ATOMIC_RELEASE);
     z62_menu_update_row_value(&module_config_menu,battery_row,enabled ? 0xd2u : 0xd1u);
     return 0;
 }
@@ -99,7 +98,7 @@ static z62_u32 module_config_raw_enabled(void)
 #if Z62_RAW12_MENU_TEST
     return module_config_raw_test_enabled;
 #else
-    return z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u)!=0;
+    return z62_raw12_enabled();
 #endif
 }
 
@@ -114,8 +113,8 @@ static z62_u32 module_config_raw_apply(z62_u32 enabled)
     module_config_raw_test_enabled=!!enabled;
     z62_u32 result=Z62_USER_CONFIG_OK;
 #else
-    const z62_u32 keys[2]={Z62_RAW12_CONFIG_KEY,Z62_RAW12_BIT_DEPTH_CONFIG_KEY};
-    const z62_u32 values[2]={!!enabled,12u};
+    const z62_u32 keys[2]={Z62_CFG_KEY_RAW12_ENABLE,Z62_CFG_KEY_RAW12_BIT_DEPTH};
+    const z62_u32 values[2]={!!enabled,Z62_CFG_DEFAULT_RAW12_BIT_DEPTH};
     z62_u32 result=z62_user_config_set_many(keys,values,2);
 #endif
     if(result!=Z62_USER_CONFIG_OK) return result;
@@ -160,7 +159,7 @@ static z62_u32 module_config_raw_set_volume(z62_u32 mode)
     module_config_raw_test_volume=mode;
     z62_u32 result=Z62_USER_CONFIG_OK;
 #else
-    z62_u32 result=z62_user_config_set(Z62_RAW12_VOLUME_CONFIG_KEY,mode);
+    z62_u32 result=z62_cfg_set_raw12_volume(mode);
 #endif
     if(result!=Z62_USER_CONFIG_OK) return result;
     z62_menu_set_label_slot(Z62_TEXT_SLOT_RAW_VOLUME,module_config_raw_volume_labels[mode]);
@@ -174,7 +173,7 @@ static z62_u32 module_config_raw_set_suppress(z62_u32 suppress)
     module_config_raw_test_suppress=suppress;
     z62_u32 result=Z62_USER_CONFIG_OK;
 #else
-    z62_u32 result=z62_user_config_set(Z62_RAW12_SUPPRESS_MOV_CONFIG_KEY,suppress);
+    z62_u32 result=z62_cfg_set_raw12_suppress_mov(suppress);
 #endif
     if(result!=Z62_USER_CONFIG_OK) return result;
 #ifdef Z62_MOVIE_SINK_H
@@ -677,7 +676,7 @@ static void module_config_worker(void *ignored)
                 MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
                 continue;
             }
-            __atomic_store_n(&battery_on,z62_user_config_get(BATTERY_CONFIG_KEY,0)==1,__ATOMIC_RELEASE);
+            __atomic_store_n(&battery_on,z62_cfg_get_battery_percent()!=0u,__ATOMIC_RELEASE);
 #endif
 #if Z62_WITH_LOADED_INDICATOR
             if(!module_config_info_ready) {

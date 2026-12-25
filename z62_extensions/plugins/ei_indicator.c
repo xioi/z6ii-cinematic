@@ -174,7 +174,7 @@ static z62_u32 ei_ind_drawn,ei_ind_drawn_value,ei_ind_drawn_warn,ei_ind_tick;
 void ei_indicator_update(void)
 {
     z62_u32 step=z62_ei_raw_step();
-    z62_u32 enabled=step && z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u) && ei_ind_live_view();
+    z62_u32 enabled=step && z62_raw12_enabled() && ei_ind_live_view();
     z62_u32 value=z62_ei_display_value();
     z62_u32 base=z62_ei_base_iso();
     z62_u32 warn=enabled && base==0u;
