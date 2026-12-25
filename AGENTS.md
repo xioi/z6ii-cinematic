@@ -9,6 +9,18 @@
 - 保留用户的 SSH commit 签名配置（`commit.gpgsign=true`、`gpg.format=ssh`）；不要用 `git -c commit.gpgsign=false commit` 绕过签名。签名因 key/passphrase 不可用而失败时，停下来告知用户，不要关闭签名提交。
 - commit 后核对 `git log -1 --format='%h %G? %s'`（签名状态应为 `G`）、`git show --stat --summary HEAD` 和 `git status --short`，在交付说明中报告 commit ID、签名状态、构建/测试状态和仍未提交的工作。
 
+## 构建系统与资源 ID
+
+- 构建系统位于 `z62_extensions/tools/`：
+  - `feature_table.py`：声明式 feature 表、资源表和 `sdk/resource_ids.h` 生成器；
+  - `build.py`：配置校验、编译宏生成、构建 manifest；
+  - `module.py`：Clang/ARM 链接和 Z62M 模块打包。
+- `feature_table.py` 是功能开关、profile 和共享资源的单一来源。新功能先加入 `nightly` profile，验证稳定后再加入 `release` profile；profile 规则和 CI 映射见 `docs/building.md`。
+- 新增或修改菜单文本槽位、row id、配置键、hook 点、菜单头和原生文本 ID 时，必须在资源表中登记，再运行 `python3 z62_extensions/tools/feature_table.py --write`。
+- `z62_extensions/sdk/resource_ids.h` 是自动生成文件，禁止手工编辑；C 代码必须使用生成的 `Z62_*` 宏，不得重新写魔法数字。
+- `z62_extensions/sdk/` 只放跨功能复用的模块基础设施；单个功能的业务逻辑、hook 包装和功能私有头文件放在 `z62_extensions/plugins/`。构建同时使用 `-I sdk` 与 `-I plugins`。新增或删除 SDK 文件时同步更新 `z62_extensions/sdk/README.md`。
+- 新增功能必须同时加入 `FEATURES` 表；`tests/test_feature_table.py` 会检查构建参数覆盖、资源唯一性、槽位范围和生成头文件一致性。
+
 ## RAW 视频诊断工具
 
 在仓库根目录运行以下命令。
