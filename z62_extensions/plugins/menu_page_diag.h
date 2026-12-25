@@ -2,6 +2,7 @@
 #ifndef Z62_MENU_PAGE_DIAG_H
 #define Z62_MENU_PAGE_DIAG_H
 #include "z62.h"
+#include "plugin.h"
 
 #define MPD_CALL(address, result, ...) ((result (*)(__VA_ARGS__))(address))
 #define MPD_MAGIC 0x3144504du
@@ -124,5 +125,11 @@ static z62_u32 menu_page_diag_install(void)
     if((int)mpd_task[0]<=0) return 2;
     if(MPD_CALL(0x1035c987u,int,void *)(mpd_task)) return 3;
     return 0;
+}
+
+Z62_PLUGIN_INSTALL(menu_page_diag)
+{
+    (void)api;
+    return menu_page_diag_install();
 }
 #endif

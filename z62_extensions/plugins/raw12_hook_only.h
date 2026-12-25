@@ -2,11 +2,16 @@
 #ifndef Z62_RAW12_HOOK_ONLY_H
 #define Z62_RAW12_HOOK_ONLY_H
 #include "z62.h"
+#include "plugin.h"
 #include "user_config.h"
 #include "raw12_config.h"
 #if Z62_RAW12_VIDEO
 #include "movie_sink.h"
 #include "exposure_index.h"
+#endif
+
+#if Z62_PORTRAIT_POPUP_DIAG
+static void portrait_popup_export_step(void);
 #endif
 
 #ifndef Z62_RAW12_VIDEO
@@ -787,5 +792,11 @@ static z62_u32 raw12_hook_only_install(void)
     og_frame_border_install();
 #endif
     return 0;
+}
+
+Z62_PLUGIN_INSTALL(raw12_hook_only)
+{
+    (void)api;
+    return raw12_hook_only_install();
 }
 #endif

@@ -2,6 +2,7 @@
 #ifndef Z62_MODULE_CONFIG_H
 #define Z62_MODULE_CONFIG_H
 #include "menu.h"
+#include "plugin.h"
 #include "user_config.h"
 #include "raw12_config.h"
 
@@ -763,6 +764,13 @@ static z62_u32 module_config_install(void)
     if((int)module_config_task[0]<=0) return 1;
     if(MODULE_CONFIG_CALL(0x1035c987u,int,void *)(module_config_task)) return 2;
     return 0;
+}
+
+Z62_PLUGIN_INSTALL(module_config)
+{
+    (void)api;
+    (void)module_config_install();
+    return 0u;
 }
 #endif
 #endif

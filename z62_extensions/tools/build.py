@@ -209,7 +209,7 @@ def main():
         parser.error('select at least one feature')
     source = SOURCE
     feature_table.validate_resources()
-    feature_table.write_resource_header()
+    feature_table.write_generated_headers()
     module_config_enabled = not args.no_module_config
     loaded_indicator_enabled = not args.no_loaded_indicator and module_config_enabled
     if (args.nef_dump+args.write_bench+args.write_latency_bench+args.write_zrv_bench+args.raw12_video+args.menu_page_diag+args.menu_snapshot_diag)>1:

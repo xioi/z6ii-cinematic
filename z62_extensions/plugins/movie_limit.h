@@ -2,6 +2,7 @@
 #ifndef Z62_MOVIE_LIMIT_H
 #define Z62_MOVIE_LIMIT_H
 #include "z62.h"
+#include "plugin.h"
 #include "resource_ids.h"
 
 #ifndef Z62_RAW12_VIDEO
@@ -256,5 +257,18 @@ static void movie_limit_install(void)
     __asm__ volatile("dmb sy" ::: "memory");
     ML_WORD(ML_RECORD_SLOT)=(z62_u32)movie_limit_record;
     ML_WORD(ML_UI_SLOT)=(z62_u32)movie_limit_ui;
+}
+
+Z62_PLUGIN_READY(movie_limit)
+{
+    (void)api;
+    return movie_limit_ready() ? 0u : 2u;
+}
+
+Z62_PLUGIN_INSTALL(movie_limit)
+{
+    (void)api;
+    movie_limit_install();
+    return 0u;
 }
 #endif

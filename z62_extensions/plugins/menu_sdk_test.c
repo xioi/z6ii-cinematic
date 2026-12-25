@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "native_menu.h"
+#include "plugin.h"
 
 static struct z62_menu_storage menu_sdk_test_root;
 static struct z62_native_menu menu_sdk_test_page;
@@ -56,4 +57,10 @@ static z62_u32 menu_sdk_test_install(void)
     if((int)menu_sdk_test_task[0]<=0) return 2;
     if(((int (*)(void *))0x1035c987u)(menu_sdk_test_task)) return 3;
     return 0;
+}
+
+Z62_PLUGIN_INSTALL(menu_sdk_test)
+{
+    (void)api;
+    return menu_sdk_test_install();
 }

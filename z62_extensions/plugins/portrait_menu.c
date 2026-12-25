@@ -5,6 +5,7 @@
 #include "z62.h"
 #include "config.h"
 #include "menu.h"
+#include "plugin.h"
 #include "menu_locale.h"
 #if Z62_WITH_MODULE_CONFIG
 #include "module_config.h"
@@ -2295,3 +2296,13 @@ z62_u32 z62_main(const struct z62_api *api)
     return portrait_init(api);
 }
 #endif
+
+Z62_PLUGIN_READY(portrait)
+{
+    return histogram_horizon_ready(api) ? 0u : 3u;
+}
+
+Z62_PLUGIN_INSTALL(portrait)
+{
+    return portrait_init(api);
+}

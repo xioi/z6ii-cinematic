@@ -4,7 +4,8 @@
 This module is the single source of truth for:
   * feature metadata and dependency/conflict declarations used by build.py;
   * allocated menu text slots, row ids, config keys, hook points and text items;
-  * the generated C header sdk/resource_ids.h.
+  * plugin composition order and unified plugin entry points;
+  * the generated C headers sdk/resource_ids.h and plugins/plugins.generated.h.
 
 Run `python3 z62_extensions/tools/feature_table.py --write` after editing the
 tables, or use --check to verify the generated header is in sync.
@@ -18,6 +19,7 @@ from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / 'sdk' / 'resource_ids.h'
+PLUGIN_HEADER = ROOT / 'plugins' / 'plugins.generated.h'
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,66 @@ class TextItem:
     owner: str
     page: str
     texts: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PluginFile:
+    path: str
+    condition: str
+    owner: str
+
+
+@dataclass(frozen=True)
+class PluginEntry:
+    phase: str
+    function: str
+    condition: str
+    owner: str
+    error_base: int = 0
+    cleanups: tuple[tuple[str, str], ...] = ()
+
+
+# Single-translation-unit plugin composition.  File order is the include order;
+# entry order within each phase is the boot order.  Conditions use the defines
+# emitted by build.py (and the defaults in plugins/extensions.c).
+PLUGIN_FILES: tuple[PluginFile, ...] = (
+    PluginFile('menu_page_diag.h', 'Z62_MENU_PAGE_DIAG', 'menu_page_diag'),
+    PluginFile('menu_snapshot_diag.h', 'Z62_MENU_SNAPSHOT_DIAG', 'menu_snapshot_diag'),
+    PluginFile('movie_limit.h', 'Z62_WITH_MOVIE', 'movie'),
+    PluginFile('movie_rotation.h', 'Z62_WITH_MOVIE_ROTATION', 'video_rotation'),
+    PluginFile('raw12_hook_only.h', 'Z62_WITH_RAW12_HOOK_ONLY', 'raw12_hook_only'),
+    PluginFile('module_config.h', '', 'module_config'),
+    PluginFile('menu_sdk_test.c', 'Z62_MENU_SDK_TEST', 'menu_sdk_test'),
+    PluginFile('portrait_menu.c', 'Z62_WITH_PORTRAIT', 'portrait'),
+    PluginFile('framing_guide.c', 'Z62_WITH_WAVEFORM', 'waveform'),
+    PluginFile('ei_indicator.c', 'Z62_WITH_WAVEFORM && Z62_RAW12_VIDEO', 'waveform'),
+    PluginFile('waveform_monitor.c', 'Z62_WITH_WAVEFORM', 'waveform'),
+    PluginFile('grid_trace.c', 'Z62_WITH_GRID', 'grid'),
+)
+
+PLUGIN_PHASES: tuple[str, ...] = ('preconfig', 'ready', 'init', 'install')
+
+PLUGIN_ENTRIES: tuple[PluginEntry, ...] = (
+    PluginEntry('preconfig', 'z62_plugin_grid_ready', 'Z62_WITH_GRID', 'grid'),
+    PluginEntry('ready', 'z62_plugin_movie_limit_ready', 'Z62_WITH_MOVIE', 'movie'),
+    PluginEntry('ready', 'z62_plugin_movie_rotation_ready', 'Z62_WITH_MOVIE_ROTATION', 'video_rotation'),
+    PluginEntry('ready', 'z62_plugin_portrait_ready', 'Z62_WITH_PORTRAIT', 'portrait'),
+    PluginEntry('init', 'z62_plugin_portrait_install', 'Z62_WITH_PORTRAIT', 'portrait',
+                cleanups=(('Z62_WITH_GRID', 'z62_plugin_grid_restore_dispatch'),)),
+    PluginEntry('install', 'z62_plugin_grid_install', 'Z62_WITH_GRID', 'grid'),
+    PluginEntry('install', 'z62_plugin_waveform_install', 'Z62_WITH_WAVEFORM', 'waveform'),
+    PluginEntry('install', 'z62_plugin_raw12_hook_only_install', 'Z62_WITH_RAW12_HOOK_ONLY',
+                'raw12_hook_only', error_base=8),
+    PluginEntry('install', 'z62_plugin_movie_limit_install', 'Z62_WITH_MOVIE', 'movie'),
+    PluginEntry('install', 'z62_plugin_movie_rotation_install', 'Z62_WITH_MOVIE_ROTATION', 'video_rotation'),
+    PluginEntry('install', 'z62_plugin_module_config_install', 'Z62_WITH_MODULE_CONFIG', 'module_config'),
+    PluginEntry('install', 'z62_plugin_menu_page_diag_install', 'Z62_MENU_PAGE_DIAG',
+                'menu_page_diag', error_base=0x100),
+    PluginEntry('install', 'z62_plugin_menu_snapshot_diag_install', 'Z62_MENU_SNAPSHOT_DIAG',
+                'menu_snapshot_diag', error_base=0x110),
+    PluginEntry('install', 'z62_plugin_menu_sdk_test_install', 'Z62_MENU_SDK_TEST',
+                'menu_sdk_test', error_base=0x120),
+)
 
 
 # Keep this table in sync with argparse in build.py.  `flags` lists every
@@ -347,6 +409,92 @@ def _render_header() -> str:
     return '\n'.join(lines)
 
 
+def validate_plugins() -> None:
+    seen_files: set[str] = set()
+    for item in PLUGIN_FILES:
+        if item.path in seen_files:
+            raise ValueError(f'duplicate plugin file: {item.path}')
+        seen_files.add(item.path)
+        if not (ROOT / 'plugins' / item.path).is_file():
+            raise ValueError(f'missing plugin file: {item.path}')
+    seen_entries: set[tuple[str, str]] = set()
+    for entry in PLUGIN_ENTRIES:
+        if entry.phase not in PLUGIN_PHASES:
+            raise ValueError(f'unknown plugin phase {entry.phase!r} for {entry.function}')
+        if not entry.function.startswith('z62_plugin_'):
+            raise ValueError(f'plugin entry must use z62_plugin_* naming: {entry.function}')
+        key = (entry.phase, entry.function)
+        if key in seen_entries:
+            raise ValueError(f'duplicate plugin entry: {entry.function} in {entry.phase}')
+        seen_entries.add(key)
+        for cleanup_condition, cleanup_function in entry.cleanups:
+            if not cleanup_condition.strip() or not cleanup_function.startswith('z62_plugin_'):
+                raise ValueError(f'invalid cleanup entry for {entry.function}')
+
+
+def _condition_lines(condition: str) -> tuple[str, str] | None:
+    condition = condition.strip()
+    if not condition or condition == '1':
+        return None
+    return f'#if {condition}', '#endif'
+
+
+def _render_plugins_header() -> str:
+    validate_plugins()
+    lines = [
+        '/* SPDX-License-Identifier: MIT',
+        ' * Auto-generated by z62_extensions/tools/feature_table.py; do not edit.',
+        ' */',
+        '#ifndef Z62_PLUGINS_GENERATED_H',
+        '#define Z62_PLUGINS_GENERATED_H',
+        '',
+        '#include "plugin.h"',
+        '',
+        '/* Plugin files: include order is the single-translation-unit dependency order. */',
+    ]
+    for item in PLUGIN_FILES:
+        guard = _condition_lines(item.condition)
+        if guard:
+            lines.append(f'{guard[0]} /* {item.owner} */')
+        lines.append(f'#include "{item.path}"')
+        if guard:
+            lines.append(guard[1])
+    lines.append('')
+    for phase in PLUGIN_PHASES:
+        entries = [entry for entry in PLUGIN_ENTRIES if entry.phase == phase]
+        lines += [
+            f'static z62_u32 z62_plugins_{phase}(const struct z62_api *api)',
+            '{',
+            '    z62_u32 result=0u;',
+            '    (void)api;',
+            '    (void)result;',
+        ]
+        for entry in entries:
+            guard = _condition_lines(entry.condition)
+            if guard:
+                lines.append(guard[0])
+            lines.append(f'    result={entry.function}(api);')
+            tail = f'{entry.error_base:#x}u+result' if entry.error_base else 'result'
+            if entry.cleanups:
+                lines.append('    if(result) {')
+                for cleanup_condition, cleanup_function in entry.cleanups:
+                    cleanup_guard = _condition_lines(cleanup_condition)
+                    if cleanup_guard:
+                        lines.append(cleanup_guard[0])
+                    lines.append(f'        {cleanup_function}();')
+                    if cleanup_guard:
+                        lines.append(cleanup_guard[1])
+                lines.append(f'        return {tail};')
+                lines.append('    }')
+            else:
+                lines.append(f'    if(result) return {tail};')
+            if guard:
+                lines.append(guard[1])
+        lines += ['    return 0u;', '}', '']
+    lines += ['#endif', '']
+    return '\n'.join(lines)
+
+
 def render_resource_header() -> str:
     validate_resources()
     return _render_header()
@@ -365,6 +513,37 @@ def check_resource_header() -> None:
     content = render_resource_header()
     if not HEADER.exists() or HEADER.read_text(encoding='utf-8') != content:
         raise SystemExit('sdk/resource_ids.h is stale; run: python3 z62_extensions/tools/feature_table.py --write')
+
+
+def render_plugins_header() -> str:
+    return _render_plugins_header()
+
+
+def write_plugins_header() -> bool:
+    content = render_plugins_header()
+    old = PLUGIN_HEADER.read_text(encoding='utf-8') if PLUGIN_HEADER.exists() else None
+    if old == content:
+        return False
+    PLUGIN_HEADER.write_text(content, encoding='utf-8')
+    return True
+
+
+def check_plugins_header() -> None:
+    content = render_plugins_header()
+    if not PLUGIN_HEADER.exists() or PLUGIN_HEADER.read_text(encoding='utf-8') != content:
+        raise SystemExit(
+            'plugins/plugins.generated.h is stale; run: python3 z62_extensions/tools/feature_table.py --write')
+
+
+def write_generated_headers() -> bool:
+    resource_changed = write_resource_header()
+    plugins_changed = write_plugins_header()
+    return resource_changed or plugins_changed
+
+
+def check_generated_headers() -> None:
+    check_resource_header()
+    check_plugins_header()
 
 
 def _feature_active(feature: Feature, values: dict) -> bool:
@@ -409,17 +588,23 @@ def validate_configuration(values: dict) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--write', action='store_true', help='write sdk/resource_ids.h from the table')
-    parser.add_argument('--check', action='store_true', help='verify sdk/resource_ids.h is in sync')
+    parser.add_argument('--write', action='store_true',
+                        help='write sdk/resource_ids.h and plugins/plugins.generated.h from the table')
+    parser.add_argument('--check', action='store_true',
+                        help='verify generated headers are in sync')
     parser.add_argument('--list-features', action='store_true', help='print the declarative feature table')
     args = parser.parse_args()
     validate_resources()
+    validate_plugins()
+    validate_profiles()
     if args.write:
-        changed = write_resource_header()
-        print('resource_ids.h updated' if changed else 'resource_ids.h already up to date')
+        resource_changed = write_resource_header()
+        plugins_changed = write_plugins_header()
+        print('resource_ids.h updated' if resource_changed else 'resource_ids.h already up to date')
+        print('plugins.generated.h updated' if plugins_changed else 'plugins.generated.h already up to date')
     if args.check:
-        check_resource_header()
-        print('resource_ids.h is in sync')
+        check_generated_headers()
+        print('generated headers are in sync')
     if args.list_features:
         for feature in FEATURES:
             req = ','.join(feature.requires) or '-'

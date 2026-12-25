@@ -57,6 +57,15 @@ class FeatureTableTests(unittest.TestCase):
             feature_table.render_resource_header(),
         )
 
+    def test_generated_plugin_header_is_in_sync(self):
+        feature_table.validate_plugins()
+        self.assertEqual(
+            (ROOT / 'z62_extensions' / 'plugins' / 'plugins.generated.h').read_text(encoding='utf-8'),
+            feature_table.render_plugins_header(),
+        )
+        self.assertTrue(any(e.phase == 'preconfig' for e in feature_table.PLUGIN_ENTRIES))
+        self.assertTrue(any(e.phase == 'install' for e in feature_table.PLUGIN_ENTRIES))
+
     def test_configuration_validation_examples(self):
         def features(**kwargs):
             base = {feature.dest: False for feature in feature_table.FEATURES}

@@ -2,6 +2,7 @@
 #ifndef Z62_MOVIE_ROTATION_H
 #define Z62_MOVIE_ROTATION_H
 #include "code_copy.h"
+#include "plugin.h"
 #include "resource_ids.h"
 
 #define MROT_WORD(address) (*(volatile z62_u32 *)(address))
@@ -81,4 +82,17 @@ static z62_u32 movie_rot_track(z62_u32 context)
 }
 
 #include "movie_rotation_shadows.h"
+
+Z62_PLUGIN_READY(movie_rotation)
+{
+    (void)api;
+    return movie_rot_ready() ? 0u : 4u;
+}
+
+Z62_PLUGIN_INSTALL(movie_rotation)
+{
+    (void)api;
+    movie_rot_install();
+    return 0u;
+}
 #endif

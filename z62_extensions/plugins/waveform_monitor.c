@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "z62.h"
+#include "plugin.h"
 #include "user_config.h"
 #include "resource_ids.h"
 
@@ -880,4 +881,16 @@ void histogram_monitor_install(void)
         __asm__ volatile("dmb sy" ::: "memory");
         WORD(TOUCH_SLOT)=(z62_u32)wave_touch_wrapper;
     }
+}
+
+Z62_PLUGIN_INSTALL(waveform)
+{
+    (void)api;
+#if Z62_WITH_PORTRAIT && !Z62_PORTRAIT_NO_HOOKS && !Z62_PORTRAIT_LIVE_HOOK && (Z62_PORTRAIT_LIVE_PROBE_HOOK || Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK)
+    if(WORD(LIVE_UPDATE)!=(z62_u32)portrait_live_probe) return 5u;
+#else
+    if(!histogram_monitor_ready()) return 5u;
+    histogram_monitor_install();
+#endif
+    return 0u;
 }

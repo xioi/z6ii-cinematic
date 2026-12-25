@@ -18,6 +18,7 @@
 #include "z62.h"
 #include "grid_menu.h"
 #include "grid_settings.h"
+#include "plugin.h"
 #ifndef Z62_GRID_GEOMETRY
 #define Z62_GRID_GEOMETRY 1
 #endif
@@ -326,4 +327,22 @@ z62_u32 grid_install(z62_u32 golden_text)
 #endif
     GRID_MARK(installed);
     return 0;
+}
+
+Z62_PLUGIN_READY(grid)
+{
+    return (grid_ready(api) && z62_grid_menu_ready()) ? 0u : 5u;
+}
+
+Z62_PLUGIN_INSTALL(grid)
+{
+    (void)api;
+    (void)grid_install(0u);
+    return 0u;
+}
+
+__attribute__((unused)) static void z62_plugin_grid_restore_dispatch(void)
+{
+    if(*PRIMARY_SLOT==(z62_u32)grid_primary) *PRIMARY_SLOT=PRIMARY_HANDLER;
+    if(*SECONDARY_SLOT==(z62_u32)grid_secondary) *SECONDARY_SLOT=SECONDARY_HANDLER;
 }
