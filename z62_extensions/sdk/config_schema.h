@@ -44,6 +44,7 @@
 #define Z62_CFG_DEFAULT_OPENGATE 0u /* opengate: OpenGate kind (0..5) */
 #define Z62_CFG_DEFAULT_RAW12_FILE_SEQ 0u /* raw12: ZRV filename sequence */
 #define Z62_CFG_DEFAULT_BATTERY_PERCENT 0u /* battery_percent: legacy battery percent key (BPT1) */
+#define Z62_CFG_DEFAULT_FOCAL_LENGTH 0u /* focal_length: focal length key (FOC1) */
 
 static inline z62_u32 z62_cfg_valid_profile_marker(z62_u32 value)
 {
@@ -584,6 +585,21 @@ static inline z62_u32 z62_cfg_set_battery_percent(z62_u32 value)
 {
     if(!z62_cfg_valid_battery_percent(value)) return 1u;
     return z62_user_config_set(Z62_CFG_KEY_BATTERY,value);
+}
+
+static inline z62_u32 z62_cfg_valid_focal_length(z62_u32 value)
+{
+    (void)value;
+    return (value<=1u) ? 1u : 0u;
+}
+static inline z62_u32 z62_cfg_get_focal_length(void)
+{
+    return z62_user_config_get(Z62_CFG_KEY_FOCAL,Z62_CFG_DEFAULT_FOCAL_LENGTH)!=0u ? 1u : 0u;
+}
+static inline z62_u32 z62_cfg_set_focal_length(z62_u32 value)
+{
+    if(!z62_cfg_valid_focal_length(value)) return 1u;
+    return z62_user_config_set(Z62_CFG_KEY_FOCAL,value);
 }
 
 #endif

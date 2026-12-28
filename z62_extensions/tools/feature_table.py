@@ -105,6 +105,7 @@ PLUGIN_FILES: tuple[PluginFile, ...] = (
     PluginFile('module_config.h', '', 'module_config'),
     PluginFile('menu_sdk_test.c', 'Z62_MENU_SDK_TEST', 'menu_sdk_test'),
     PluginFile('portrait_menu.c', 'Z62_WITH_PORTRAIT', 'portrait'),
+    PluginFile('focal_length.c', 'Z62_FOCAL_LENGTH', 'focal_length'),
     PluginFile('framing_guide.c', 'Z62_WITH_WAVEFORM', 'waveform'),
     PluginFile('ei_indicator.c', 'Z62_WITH_WAVEFORM && Z62_RAW12_VIDEO', 'waveform'),
     PluginFile('waveform_monitor.c', 'Z62_WITH_WAVEFORM', 'waveform'),
@@ -179,6 +180,7 @@ FEATURES: tuple[Feature, ...] = (
     Feature('grid_direct_off', ('--grid-direct-off',), 'grid_direct_off', kind='diagnostic', group='grid', requires=('grid', 'grid_probe'), conflicts=('grid_direct_test',)),
     Feature('grid_direct_style', ('--grid-direct-style',), 'grid_direct_style', kind='option', group='grid', requires=('grid_direct_test',), minimum=0, maximum=4),
     Feature('battery_percent', ('--battery-percent',), 'battery_percent', group='battery', requires_inactive=('no_module_config', 'raw_menu_test', 'menu_page_diag', 'focus_probe'), implies=('portrait', 'portrait_live_invalidate_probe_hook'), defines=('Z62_BATTERY_PERCENT',)),
+    Feature('focal_length', ('--focal-length',), 'focal_length', group='focus', experimental=True, requires_inactive=('no_module_config', 'raw_menu_test', 'menu_page_diag', 'focus_probe'), implies=('portrait', 'portrait_live_invalidate_probe_hook'), defines=('Z62_FOCAL_LENGTH',)),
     Feature('raw12_video', ('--raw12-video',), 'raw12_video', group='raw12', conflicts=('nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_VIDEO', 'Z62_RAW12_VIDEO_ZRV13', 'Z62_RAW12_VIDEO_AUDIO', 'Z62_RAW12_VIDEO_PREVIEW_RING', 'Z62_RAW12_VIDEO_LARGE_SLOTS', 'Z62_RAW12_VIDEO_HASH_ACCEPT')),
     Feature('raw12_video_write_chunk', ('--raw12-video-write-chunk',), 'raw12_video_write_chunk', kind='option', group='raw12', requires=('raw12_video',), default=2097152),
     Feature('raw12_video_mxic_test', ('--raw12-video-mxic-test',), 'raw12_video_mxic_test', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_MXIC_TEST',)),
@@ -231,7 +233,7 @@ FEATURE_BY_FLAG = {flag: feature for feature in FEATURES for flag in feature.fla
 # exist; `release` must remain the stable/release-validated feature set.
 PROFILES: dict[str, tuple[str, ...]] = {
     'nightly': (
-        'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',
+        'portrait', 'movie', 'video_rotation', 'battery_percent', 'focal_length', 'waveform', 'grid',
         'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
         'raw12_video_direct_write', 'raw12_video_advance2',
         'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
@@ -260,14 +262,13 @@ PROFILE_OPTIONS: dict[str, dict[str, int | str | bool]] = {
 # ---------------------------------------------------------------------------
 
 # Dynamic text slot namespace: 0..299 (C1.70).  Grid reserves 250..254,
-# setup root rows reserve 255..259, feature labels are 260..299.
+# setup root rows reserve 255..259 plus 260 with focal length, feature labels are 260..299.
 TEXT_ITEMS: tuple[TextItem, ...] = (
     TextItem('Z62_TEXT_SLOT_GRID_OFF', 250, 'grid', 'grid_menu', ('Off',)),
     TextItem('Z62_TEXT_SLOT_GRID_4X4', 251, 'grid', 'grid_menu', ('4x4',)),
     TextItem('Z62_TEXT_SLOT_GRID_3X3', 252, 'grid', 'grid_menu', ('3x3',)),
     TextItem('Z62_TEXT_SLOT_GRID_GOLDEN', 253, 'grid', 'grid_menu', ('Golden ratio',)),
     TextItem('Z62_TEXT_SLOT_GRID_2X2', 254, 'grid', 'grid_menu', ('2x2',)),
-    TextItem('Z62_TEXT_SLOT_RAW_OFF', 260, 'raw12', 'raw_page', ('Off',)),
     TextItem('Z62_TEXT_SLOT_RAW_12BIT', 261, 'raw12', 'raw_page', ('12-bit',)),
     TextItem('Z62_TEXT_SLOT_RAW_VOLUME', 262, 'raw12', 'raw_page', ('ZRV card: Auto','ZRV card: A (CFB)','ZRV card: B (SD)')),
     TextItem('Z62_TEXT_SLOT_RAW_SUPPRESS_MOV', 263, 'raw12', 'raw_page', ('Suppress MOV: Off','Suppress MOV: On')),
@@ -304,8 +305,8 @@ TEXT_ITEMS: tuple[TextItem, ...] = (
     TextItem('Z62_TEXT_SLOT_OPENGATE_60', 294, 'opengate', 'movie_size_page', ('OpenGate 60p',)),
     TextItem('Z62_TEXT_SLOT_INFO_VALUE', 295, 'info_page', 'setup_root', ('INFO',)),
     TextItem('Z62_TEXT_SLOT_BATTERY_PERCENT', 296, 'battery_percent', 'live_overlay', ('0-100%',)),
-    TextItem('Z62_TEXT_SLOT_BATTERY_OFF', 297, 'battery_percent', 'battery_page', ('Off',)),
-    TextItem('Z62_TEXT_SLOT_BATTERY_ON', 298, 'battery_percent', 'battery_page', ('On',)),
+    TextItem('Z62_TEXT_SLOT_SHARED_OFF', 297, 'module_config', 'shared_toggle', ('Off',)),
+    TextItem('Z62_TEXT_SLOT_SHARED_ON', 298, 'module_config', 'shared_toggle', ('On',)),
     TextItem('Z62_TEXT_SLOT_ROTATION_TITLE', 299, 'portrait', 'rotation_page', ('Auto rotate',)),
 )
 
@@ -342,7 +343,9 @@ ROW_IDS: tuple[Resource, ...] = (
     Resource('Z62_ROW_ID_RAW_SUPPRESS_OFF', 0x2f8f, 'raw12', 'Suppress MOV Off'),
     Resource('Z62_ROW_ID_RAW_SUPPRESS_ON', 0x2f90, 'raw12', 'Suppress MOV On'),
     Resource('Z62_ROW_ID_BATTERY_OFF', 0x2f91, 'battery_percent', 'Battery percent Off'),
+    Resource('Z62_ROW_ID_FOCAL_OFF', 0x2f96, 'focal_length', 'Focal length Off'),
     Resource('Z62_ROW_ID_BATTERY_ON', 0x2f92, 'battery_percent', 'Battery percent On'),
+    Resource('Z62_ROW_ID_FOCAL_ON', 0x2f97, 'focal_length', 'Focal length On'),
     Resource('Z62_ROW_ID_INFO', 0x2f93, 'info_page', 'INFO page row'),
     Resource('Z62_ROW_ID_TEST_ON', 0x2f94, 'menu_sdk_test', 'isolated menu SDK test On'),
     Resource('Z62_ROW_ID_TEST_OFF', 0x2f95, 'menu_sdk_test', 'isolated menu SDK test Off'),
@@ -441,8 +444,14 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
               0, 'u32', note='ZRV filename sequence'),
     ConfigKey('Z62_CFG_KEY_BATTERY', 'battery_percent', 0x42505431, 'battery_percent',
               0, 'bool', note='legacy battery percent key (BPT1)'),
+    ConfigKey('Z62_CFG_KEY_FOCAL', 'focal_length', 0x464f4331, 'focal_length',
+              0, 'bool', note='focal length key (FOC1)'),
 )
 HOOK_POINTS: tuple[Resource, ...] = (
+    Resource('Z62_HOOK_FOCAL_SUBMIT', 0x1052af8a, 'focal_length', 'focal text submission call'),
+    Resource('Z62_HOOK_FOCAL_VISIBILITY', 0x1055ff54, 'focal_length', 'widget 60 visibility call'),
+    Resource('Z62_HOOK_FOCAL_SUBMIT_BRIDGE', 0x100ffe50, 'focal_length', 'reserved focal text bridge'),
+    Resource('Z62_HOOK_FOCAL_VISIBILITY_BRIDGE', 0x100ffcf0, 'focal_length', 'reserved focal visibility bridge'),
     Resource('Z62_HOOK_DISPATCH_PRIMARY', 0xc1d02098, 'grid', 'primary GUI dispatch slot'),
     Resource('Z62_HOOK_DISPATCH_SECONDARY', 0xc1d0da44, 'grid', 'secondary GUI dispatch slot'),
     Resource('Z62_HOOK_LIVE_UPDATE', 0xc1821b6c, 'portrait/waveform/opengate', 'shared live GUI update chain'),
@@ -495,8 +504,8 @@ def validate_resources() -> None:
         raise ValueError('grid slots 250..254 must be fully allocated')
     if any(250 <= item.slot <= 254 and item.owner != 'grid' for item in TEXT_ITEMS):
         raise ValueError('grid slot range owned by non-grid resource')
-    if any(255 <= item.slot <= 259 for item in TEXT_ITEMS):
-        raise ValueError('slots 255..259 are reserved for setup root rows')
+    if any(255 <= item.slot <= 260 for item in TEXT_ITEMS):
+        raise ValueError('slots 255..260 are reserved for setup root rows')
     if len({item.slot for item in TEXT_ITEMS}) != len(TEXT_ITEMS):
         raise ValueError('text items must use unique slots')
     validate_config_keys()
@@ -624,9 +633,15 @@ def _render_header() -> str:
         '',
         '/* Shared resource allocations: keep all IDs unique within each section. */',
         '',
-        '/* Dynamic menu text slots (0..299); setup root rows reserve 255..259. */',
+        '/* Dynamic menu text slots (0..299); setup root rows reserve 255..259 plus 260 with focal length. */',
         '#define Z62_TEXT_SLOT_SETUP_ROW_BASE 255u',
+        '#ifdef Z62_FOCAL_LENGTH',
+        '#define Z62_TEXT_SLOT_SETUP_ROW_COUNT 6u',
+        '#define Z62_TEXT_SLOT_RAW_OFF Z62_TEXT_SLOT_SHARED_OFF',
+        '#else',
         '#define Z62_TEXT_SLOT_SETUP_ROW_COUNT 5u',
+        '#define Z62_TEXT_SLOT_RAW_OFF 260u',
+        '#endif',
         '#define Z62_TEXT_SLOT_LIMIT 300u',
     ]
     for item in TEXT_ITEMS:
@@ -688,6 +703,11 @@ def _render_plugins_header() -> str:
         '#ifndef Z62_PLUGINS_GENERATED_H',
         '#define Z62_PLUGINS_GENERATED_H',
         '',
+        '#ifdef Z62_FOCAL_LENGTH',
+        '#define Z62_FOCAL_ROWS 1',
+        '#else',
+        '#define Z62_FOCAL_ROWS 0',
+        '#endif',
         '#include "plugin.h"',
         '',
         '/* Plugin files: include order is the single-translation-unit dependency order. */',

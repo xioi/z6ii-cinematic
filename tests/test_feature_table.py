@@ -128,6 +128,19 @@ class FeatureTableTests(unittest.TestCase):
         self.assertTrue(feature_table.FEATURE_BY_KEY['opengate_mov'].experimental)
         self.assertTrue(feature_table.validate_configuration({'profile': 'unknown'}))
 
+    def test_focal_length_profiles_and_constraints(self):
+        self.assertIn('focal_length', feature_table.resolve_features({'profile': 'nightly'}))
+        self.assertNotIn('focal_length', feature_table.resolve_features({'profile': 'release'}))
+        flags = {'focal_length': True}
+        self.assertFalse(feature_table.validate_configuration(flags))
+        self.assertTrue({'portrait', 'portrait_live_invalidate_probe_hook'}
+                        <= feature_table.resolve_features(flags))
+        key = next(k for k in feature_table.CONFIG_KEYS if k.name == 'focal_length')
+        self.assertEqual((key.kind, key.default, key.value), ('bool', 0, 0x464f4331))
+        for other in ('no_module_config', 'focus_probe', 'menu_page_diag', 'raw_menu_test'):
+            with self.subTest(other=other):
+                self.assertTrue(feature_table.validate_configuration({**flags, other: True}))
+
     def test_migrated_dependency_and_group_rules(self):
         def config(**kwargs):
             values = {feature.dest: False for feature in feature_table.FEATURES}

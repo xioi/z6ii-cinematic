@@ -6,16 +6,21 @@
 
 /* Shared resource allocations: keep all IDs unique within each section. */
 
-/* Dynamic menu text slots (0..299); setup root rows reserve 255..259. */
+/* Dynamic menu text slots (0..299); setup root rows reserve 255..259 plus 260 with focal length. */
 #define Z62_TEXT_SLOT_SETUP_ROW_BASE 255u
+#ifdef Z62_FOCAL_LENGTH
+#define Z62_TEXT_SLOT_SETUP_ROW_COUNT 6u
+#define Z62_TEXT_SLOT_RAW_OFF Z62_TEXT_SLOT_SHARED_OFF
+#else
 #define Z62_TEXT_SLOT_SETUP_ROW_COUNT 5u
+#define Z62_TEXT_SLOT_RAW_OFF 260u
+#endif
 #define Z62_TEXT_SLOT_LIMIT 300u
 #define Z62_TEXT_SLOT_GRID_OFF 250u /* grid grid_menu: Off */
 #define Z62_TEXT_SLOT_GRID_4X4 251u /* grid grid_menu: 4x4 */
 #define Z62_TEXT_SLOT_GRID_3X3 252u /* grid grid_menu: 3x3 */
 #define Z62_TEXT_SLOT_GRID_GOLDEN 253u /* grid grid_menu: Golden ratio */
 #define Z62_TEXT_SLOT_GRID_2X2 254u /* grid grid_menu: 2x2 */
-#define Z62_TEXT_SLOT_RAW_OFF 260u /* raw12 raw_page: Off */
 #define Z62_TEXT_SLOT_RAW_12BIT 261u /* raw12 raw_page: 12-bit */
 #define Z62_TEXT_SLOT_RAW_VOLUME 262u /* raw12 raw_page: ZRV card: Auto/ZRV card: A (CFB)/ZRV card: B (SD) */
 #define Z62_TEXT_SLOT_RAW_SUPPRESS_MOV 263u /* raw12 raw_page: Suppress MOV: Off/Suppress MOV: On */
@@ -52,8 +57,8 @@
 #define Z62_TEXT_SLOT_OPENGATE_60 294u /* opengate movie_size_page: OpenGate 60p */
 #define Z62_TEXT_SLOT_INFO_VALUE 295u /* info_page setup_root: INFO */
 #define Z62_TEXT_SLOT_BATTERY_PERCENT 296u /* battery_percent live_overlay: 0-100% */
-#define Z62_TEXT_SLOT_BATTERY_OFF 297u /* battery_percent battery_page: Off */
-#define Z62_TEXT_SLOT_BATTERY_ON 298u /* battery_percent battery_page: On */
+#define Z62_TEXT_SLOT_SHARED_OFF 297u /* module_config shared_toggle: Off */
+#define Z62_TEXT_SLOT_SHARED_ON 298u /* module_config shared_toggle: On */
 #define Z62_TEXT_SLOT_ROTATION_TITLE 299u /* portrait rotation_page: Auto rotate */
 
 /* Native text table IDs. */
@@ -89,7 +94,9 @@
 #define Z62_ROW_ID_RAW_SUPPRESS_OFF 0x2f8fu /* raw12: Suppress MOV Off */
 #define Z62_ROW_ID_RAW_SUPPRESS_ON 0x2f90u /* raw12: Suppress MOV On */
 #define Z62_ROW_ID_BATTERY_OFF 0x2f91u /* battery_percent: Battery percent Off */
+#define Z62_ROW_ID_FOCAL_OFF 0x2f96u /* focal_length: Focal length Off */
 #define Z62_ROW_ID_BATTERY_ON 0x2f92u /* battery_percent: Battery percent On */
+#define Z62_ROW_ID_FOCAL_ON 0x2f97u /* focal_length: Focal length On */
 #define Z62_ROW_ID_INFO 0x2f93u /* info_page: INFO page row */
 #define Z62_ROW_ID_TEST_ON 0x2f94u /* menu_sdk_test: isolated menu SDK test On */
 #define Z62_ROW_ID_TEST_OFF 0x2f95u /* menu_sdk_test: isolated menu SDK test Off */
@@ -148,8 +155,13 @@
 #define Z62_CFG_KEY_OPENGATE 0x5a620104u /* opengate: OpenGate kind (0..5) */
 #define Z62_CFG_KEY_RAW12_FILE_SEQ 0x5a620105u /* raw12: ZRV filename sequence */
 #define Z62_CFG_KEY_BATTERY 0x42505431u /* battery_percent: legacy battery percent key (BPT1) */
+#define Z62_CFG_KEY_FOCAL 0x464f4331u /* focal_length: focal length key (FOC1) */
 
 /* Firmware hook points and patched menu headers/slots. */
+#define Z62_HOOK_FOCAL_SUBMIT 0x1052af8au /* focal_length: focal text submission call */
+#define Z62_HOOK_FOCAL_VISIBILITY 0x1055ff54u /* focal_length: widget 60 visibility call */
+#define Z62_HOOK_FOCAL_SUBMIT_BRIDGE 0x100ffe50u /* focal_length: reserved focal text bridge */
+#define Z62_HOOK_FOCAL_VISIBILITY_BRIDGE 0x100ffcf0u /* focal_length: reserved focal visibility bridge */
 #define Z62_HOOK_DISPATCH_PRIMARY 0xc1d02098u /* grid: primary GUI dispatch slot */
 #define Z62_HOOK_DISPATCH_SECONDARY 0xc1d0da44u /* grid: secondary GUI dispatch slot */
 #define Z62_HOOK_LIVE_UPDATE 0xc1821b6cu /* portrait/waveform/opengate: shared live GUI update chain */

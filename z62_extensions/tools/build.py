@@ -167,6 +167,8 @@ def main():
                         help='capture video UI geometry and image angles to Z62UI.BIN (diagnostic)')
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
+    parser.add_argument('--focal-length', action='store_true',
+                        help='Add focal length and its setup menu switch')
     args = parser.parse_args()
     feature_table.validate_profiles()
     if args.profile:
@@ -215,6 +217,7 @@ def main():
                          evf=args.evf, movie=args.movie,
                          video_rotation=args.video_rotation,
                          battery_percent=args.battery_percent,
+                         focal_length=args.focal_length,
                          waveform=args.waveform,
                          raw12_video=args.raw12_video, raw_menu_test=args.raw_menu_test,
                          raw12_video_source_trace=args.raw12_video_source_trace,
@@ -352,6 +355,8 @@ def main():
 
     if args.battery_percent:
         defines.append('Z62_BATTERY_PERCENT=1')
+    if args.focal_length:
+        defines.append('Z62_FOCAL_LENGTH=1')
     image, report = build_native(source, defines)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)

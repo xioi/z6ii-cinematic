@@ -1798,8 +1798,15 @@ static u32 hist_gui_update(u32 a,u32 b,u32 c,u32 d);
 #ifdef Z62_BATTERY_PERCENT
 #include "battery_percent.c"
 #endif
+#ifdef Z62_FOCAL_LENGTH
+static void focal_before_live(void);
+static void focal_after_live(void);
+#endif
 static u32 portrait_live_probe(u32 a,u32 b,u32 c,u32 d)
 {
+#ifdef Z62_FOCAL_LENGTH
+    focal_before_live();
+#endif
 #ifdef Z62_BATTERY_PERCENT
     battery_before_live();
 #endif
@@ -1817,6 +1824,9 @@ static u32 portrait_live_probe(u32 a,u32 b,u32 c,u32 d)
     __atomic_add_fetch(&portrait_live_probe_calls,1,__ATOMIC_RELAXED);
 #ifdef Z62_BATTERY_PERCENT
     battery_after_live();
+#endif
+#ifdef Z62_FOCAL_LENGTH
+    focal_after_live();
 #endif
 #if Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK
     if (output==1 && (output!=old_output || orientation!=old_orientation) &&

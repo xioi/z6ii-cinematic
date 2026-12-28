@@ -14,7 +14,7 @@
 #endif
 #define MODULE_CONFIG_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
-#if Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM || defined(Z62_BATTERY_PERCENT))
+#if Z62_WITH_MODULE_CONFIG && (Z62_RAW12_VIDEO || Z62_WITH_WAVEFORM || defined(Z62_BATTERY_PERCENT) || defined(Z62_FOCAL_LENGTH))
 #include "native_menu.h"
 #endif
 #if Z62_RAW12_VIDEO
@@ -53,17 +53,53 @@ static z62_u32 battery_on_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 { (void)a;(void)b;(void)c;(void)d;return battery_apply(1); }
 
 static const struct z62_native_menu_item battery_items[]={
-    {Z62_TEXT_SLOT_BATTERY_OFF,Z62_ROW_ID_BATTERY_OFF,battery_off_select,0u},
-    {Z62_TEXT_SLOT_BATTERY_ON,Z62_ROW_ID_BATTERY_ON,battery_on_select,0u}
+    {Z62_TEXT_SLOT_SHARED_OFF,Z62_ROW_ID_BATTERY_OFF,battery_off_select,0u},
+    {Z62_TEXT_SLOT_SHARED_ON,Z62_ROW_ID_BATTERY_ON,battery_on_select,0u}
 };
 
 static z62_u32 battery_open(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 {
     (void)a;(void)b;(void)c;(void)d;
-    z62_menu_set_label_slot(Z62_TEXT_SLOT_BATTERY_OFF,"Off");
-    z62_menu_set_label_slot(Z62_TEXT_SLOT_BATTERY_ON,"On");
+    z62_menu_set_label_slot(Z62_TEXT_SLOT_SHARED_OFF,"Off");
+    z62_menu_set_label_slot(Z62_TEXT_SLOT_SHARED_ON,"On");
     battery_page.selected=battery_enabled();
     return z62_native_menu_show(&battery_page);
+}
+#endif
+#ifdef Z62_FOCAL_LENGTH
+static z62_u32 focal_on, focal_row;
+static struct z62_native_menu focal_page;
+
+static z62_u32 focal_enabled(void)
+{
+    return __atomic_load_n(&focal_on,__ATOMIC_ACQUIRE);
+}
+
+static z62_u32 focal_apply(z62_u32 enabled)
+{
+    if(z62_cfg_set_focal_length(enabled?1u:0u)!=Z62_USER_CONFIG_OK) return 1;
+    __atomic_store_n(&focal_on,enabled?1u:0u,__ATOMIC_RELEASE);
+    z62_menu_update_row_value(&module_config_menu,focal_row,enabled ? 0xd2u : 0xd1u);
+    return 0;
+}
+
+static z62_u32 focal_off_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return focal_apply(0); }
+static z62_u32 focal_on_select(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return focal_apply(1); }
+
+static const struct z62_native_menu_item focal_items[]={
+    {Z62_TEXT_SLOT_SHARED_OFF,Z62_ROW_ID_FOCAL_OFF,focal_off_select,0u},
+    {Z62_TEXT_SLOT_SHARED_ON,Z62_ROW_ID_FOCAL_ON,focal_on_select,0u}
+};
+
+static z62_u32 focal_open(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{
+    (void)a;(void)b;(void)c;(void)d;
+    z62_menu_set_label_slot(Z62_TEXT_SLOT_SHARED_OFF,"Off");
+    z62_menu_set_label_slot(Z62_TEXT_SLOT_SHARED_ON,"On");
+    focal_page.selected=focal_enabled();
+    return z62_native_menu_show(&focal_page);
 }
 #endif
 #if Z62_WITH_LOADED_INDICATOR
@@ -678,6 +714,13 @@ static void module_config_worker(void *ignored)
             }
             __atomic_store_n(&battery_on,z62_cfg_get_battery_percent()!=0u,__ATOMIC_RELEASE);
 #endif
+#ifdef Z62_FOCAL_LENGTH
+            if(!focal_page.ready && z62_native_menu_prepare(&focal_page,0,focal_items,2)) {
+                MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
+                continue;
+            }
+            __atomic_store_n(&focal_on,z62_cfg_get_focal_length()!=0u,__ATOMIC_RELEASE);
+#endif
 #if Z62_WITH_LOADED_INDICATOR
             if(!module_config_info_ready) {
                 z62_menu_dynamic_label("INFO",MODULE_CONFIG_INFO_VALUE_SLOT,2u);
@@ -707,6 +750,10 @@ static void module_config_worker(void *ignored)
 #ifdef Z62_BATTERY_PERCENT
             battery_row=count;
             rows[count++]=(struct z62_menu_row){"Battery percent",battery_open,battery_enabled()?0xd2u:0xd1u,0u};
+#endif
+#ifdef Z62_FOCAL_LENGTH
+            focal_row=count;
+            rows[count++]=(struct z62_menu_row){"Focal length",focal_open,focal_enabled()?0xd2u:0xd1u,0u};
 #endif
             if(!z62_menu_prepare_rows(&module_config_menu,rows,count)) {
                 z62_menu_publish_rows(&module_config_menu,count);

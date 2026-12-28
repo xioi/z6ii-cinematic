@@ -4,6 +4,11 @@
 #ifndef Z62_PLUGINS_GENERATED_H
 #define Z62_PLUGINS_GENERATED_H
 
+#ifdef Z62_FOCAL_LENGTH
+#define Z62_FOCAL_ROWS 1
+#else
+#define Z62_FOCAL_ROWS 0
+#endif
 #include "plugin.h"
 
 /* Plugin files: include order is the single-translation-unit dependency order. */
@@ -28,6 +33,9 @@
 #endif
 #if Z62_WITH_PORTRAIT /* portrait */
 #include "portrait_menu.c"
+#endif
+#if Z62_FOCAL_LENGTH /* focal_length */
+#include "focal_length.c"
 #endif
 #if Z62_WITH_WAVEFORM /* waveform */
 #include "framing_guide.c"
