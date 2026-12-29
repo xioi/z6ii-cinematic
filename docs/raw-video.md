@@ -22,6 +22,12 @@ RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文
 
 ZRV v13 是相机写出的连续 RAW 容器，不是 DNG，也不是可直接播放的视频。它保留帧记录、时间/写入诊断信息以及可选的音频和白平衡元数据。相机菜单提供 OFF、12bit、ZRV card 与 Suppress MOV；当前采集固定为 12bit。v13 头部的有效位深字段用于让转码器解释数据范围，并兼容读取旧版本实验文件。
 
+## 时间码
+
+支持 ZTC1 的构建会在 ZRV v13 文件头 word 34–41 写入片段起始时间码（`ZTC1`，版本 1，4 字节 BCD 时:分:秒:帧，附 drop-frame 标志）。时间码在打开 ZRV 文件、写文件头时从相机系统时钟采样一次，按相机时区换算为当地一天内的时间；它不读取相机「Timecode」菜单的 Record run / Free run、手动起点或 drop-frame 设置，也不写入 MOV/MP4 文件。29.97p 与 59.94p 会按对应帧率标记 drop-frame，其余帧率使用 non-drop；起始帧号从该秒的第 0 帧开始。相机系统时间不可用（返回 0）时不会写入 ZTC1，旧文件或旧构建的该区域保持全 0。
+
+转码器会按帧序号计算每帧时间码：原始帧号 N 的时间码为起始时间码加 N-1 帧，因此丢帧占位和补帧也按时间轴位置前进。Rust 转换器把每帧时间码写入 DNG TIFF tag 51043 `TimeCodes`（8 字节，SMPTE 12M BCD，drop-frame 位为 byte 0 的 `0x40`）；CLI/GUI 摘要、转换报告和仅分析报告也会显示片段起始时间码，JSON 字段为 `timecode`（无记录时为 `null`）。Python `tools/zrv_to_dng.py` 同步支持该元数据。**状态：实验性、未测试、可能不稳定。** 相机端采样与 ZTC1 写入尚未真机验证；转换器解析和 DNG 标签已通过单元测试与 exiftool 读写检查。
+
 ## 使用 Rust 版本 `zrv_converter` 转码
 
 `zrv_converter/` 提供共享转换库、命令行程序 `zrv-converter` 和 egui 图形界面 `zrv-converter-gui`，不依赖 Python。它将 ZRV v13 解码为未压缩 Bayer DNG 序列，支持 12bit、逐帧白平衡元数据、WAV 音频导出和丢帧补偿；不会直接生成 MOV/MP4，也不会对画面做去马赛克或自动白平衡校正。
@@ -151,6 +157,12 @@ RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v
 ## ZRV files and bit depth
 
 ZRV v13 is a continuous RAW container, not DNG or a directly playable video. It retains frame records, timing/write diagnostics, and optional audio and white-balance metadata. The camera menu offers OFF, 12-bit, ZRV card, and Suppress MOV; capture is fixed at 12-bit. The effective-depth header field tells converters which range to use and keeps old experimental files readable.
+
+## Timecode
+
+Builds with ZTC1 support write a clip-start timecode into ZRV v13 header words 34–41 (`ZTC1`, version 1, 4 BCD bytes hours:minutes:seconds:frames plus a drop-frame flag). The timecode is sampled once from the camera system clock when the ZRV file is opened and the header is written, converted with the camera timezone to local time of day. It does not read the camera Timecode menu settings (Record run / Free run, manual origin, drop-frame) and is not written to MOV/MP4 files. 29.97p and 59.94p are marked drop-frame; other rates use non-drop, with the starting frame number at frame 0 of that second. If the camera system time is unavailable (returns 0), ZTC1 is not written and the area remains zero for old readers and old files.
+
+The converter computes each frame's timecode from the original frame ordinal: frame N gets the start timecode plus N-1 frames, so missing-frame placeholders and duplicated fills advance along the timeline. The Rust converter writes each frame's timecode to DNG TIFF tag 51043 `TimeCodes` (8 bytes, SMPTE 12M BCD, drop-frame flag `0x40` in byte 0); CLI/GUI summaries, conversion reports, and probe reports also show the clip-start timecode as JSON field `timecode` (`null` when absent). The Python `tools/zrv_to_dng.py` reference supports the same metadata. **Status: experimental, untested, possibly unstable.** Camera-side sampling and ZTC1 writing have not been tested on the camera yet; converter parsing and the DNG tag passed unit tests and an exiftool read/write check.
 
 ## Convert with the Rust `zrv_converter`
 

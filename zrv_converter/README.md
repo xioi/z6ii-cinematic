@@ -7,7 +7,7 @@
 - `zrv-converter`：命令行转换器。
 - `zrv-converter-gui`：基于 egui/eframe 的桌面图形界面，支持原生文件选择器和转换进度。GUI 需要启用 `gui` feature。
 
-核心库负责解析 Nikon Z 6II C 1.70 的 ZRV v13 容器、解码 Nikon F0 无损 RAW 帧、写入未压缩 16-bit Bayer DNG、将录制的白平衡增益写入 `AsShotNeutral`，解析可选的 `ZEI1` 曝光指数元数据并写入 DNG `BaselineExposure`，并导出容器内的立体声 PCM WAV。10-bit DNG 使用 `WhiteLevel=1023`；12-bit DNG 使用色彩配置中的白电平。默认色彩配置随项目保存在 `README.profile.json`，与仓库中的 `tools/z62_liveview_color_profile.json` 内容相同。
+核心库负责解析 Nikon Z 6II C 1.70 的 ZRV v13 容器、解码 Nikon F0 无损 RAW 帧、写入未压缩 16-bit Bayer DNG、将录制的白平衡增益写入 `AsShotNeutral`，解析可选的 `ZEI1` 曝光指数元数据并写入 DNG `BaselineExposure`，解析可选的 `ZTC1` 时间码元数据并写入每帧 DNG 的 `TimeCodes`，并导出容器内的立体声 PCM WAV。10-bit DNG 使用 `WhiteLevel=1023`；12-bit DNG 使用色彩配置中的白电平。默认色彩配置随项目保存在 `README.profile.json`，与仓库中的 `tools/z62_liveview_color_profile.json` 内容相同。
 
 转换器按需分段读取 ZRV，不会把整个源文件载入内存：解析阶段只记录帧载荷的偏移和长度；丢帧/重复分析以固定大小的缓冲区流式计算每帧载荷的 SHA-256；转换时仅读取当前解码帧的载荷；导出 WAV 时按音频块读取 PCM；输入文件哈希也采用流式读取。
 
@@ -148,6 +148,24 @@ ZRV v13 文件头 word 28–33 可选记录 `ZEI1` 曝光指数（小端）：ma
 ```
 
 `exposure_offset_ev` 为 RAW 欠曝的 EV（正数表示 RAW 欠曝、后期需提亮）。每个 DNG 写入 TIFF tag 50730 `BaselineExposure`（SRATIONAL，值为 `offset_thirds/3` EV）。CLI 的 stderr 摘要和 GUI 摘要会显示类似 `曝光指数: EI 400（基础 ISO 100，RAW 欠曝 +2.00 EV，预览增益 4.000×）`；没有元数据时显示 `曝光指数: 未记录`。库调用可用 `read_header_exposure_index(Path::new("input.ZRV"))` 只读取文件头获取该信息。
+
+## 时间码（ZTC1）元数据
+
+ZRV v13 文件头 word 34–41 可选记录 `ZTC1` 时间码（小端 8 words）：magic `0x3143545a`（`ZTC1`）、版本 `1`、flags（bit0 = drop-frame）、packed BCD 时间码（byte0 帧、byte1 秒、byte2 分、byte3 时），其余 4 words 保留为 0。全 0 表示没有时间码元数据；非零但魔数、版本、保留位、BCD、字段范围或 drop-frame/帧率组合不匹配会报告错误。
+
+相机端在打开 ZRV 时从系统时钟采样起始时间码（按相机时区换算的当地一天内时间），不读取相机 Timecode 菜单的 Record run / Free run 等设置；29.97p/59.94p 写 drop-frame 标志，其余帧率 non-drop。转换器按原始帧序号推算每帧时间码，因此缺帧占位和补帧沿时间轴前进，而不是简单按输出顺序递增。每帧 DNG 写入 TIFF tag 51043 `TimeCodes`（BYTE × 8，SMPTE 12M BCD，byte0 bit6 = drop-frame，bytes 4–7 为 0）。转换/仅分析报告顶层和 `stream` 均包含 `timecode`（无元数据时为 `null`）：
+
+```json
+{
+  "hours": 12,
+  "minutes": 34,
+  "seconds": 56,
+  "frames": 7,
+  "drop_frame": false
+}
+```
+
+CLI 的 stderr 摘要和 GUI 摘要显示 `时间码: 12:34:56:07`（drop-frame 追加 `（DF）`），没有元数据时显示 `时间码: 未记录`。库调用可用 `read_header_timecode(Path::new("input.ZRV"))` 只读取文件头。**状态：实验性、未测试、可能不稳定。** 相机端采样和 ZTC1 写入尚未真机验证；转换器解析和 DNG tag 已通过 Rust/Python 单元测试与 exiftool 读取验证。
 
 ## 库接口
 
