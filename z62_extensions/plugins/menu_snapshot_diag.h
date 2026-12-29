@@ -2,13 +2,15 @@
 #ifndef Z62_MENU_SNAPSHOT_DIAG_H
 #define Z62_MENU_SNAPSHOT_DIAG_H
 #include "z62.h"
+#include "plugin.h"
+#include "resource_ids.h"
 
 #define MSD_CALL(address, result, ...) ((result (*)(__VA_ARGS__))(address))
 #define MSD_MAGIC 0x3144534du
 #define MSD_SAMPLES 60u
 #define MSD_CURRENT_GLOBAL 0xc181c598u
 #define MSD_SETUP_PAGE 0xb2bbc6c8u
-#define MSD_SETUP_HEADER 0xc1853e24u
+#define MSD_SETUP_HEADER Z62_HOOK_SETUP_MENU
 #define MSD_INDEX_TABLE 0xc2033520u
 
 struct msd_record {
@@ -137,5 +139,11 @@ static z62_u32 menu_snapshot_diag_install(void)
     if((int)msd_task[0]<=0) return 2;
     if(MSD_CALL(0x1035c987u,int,void *)(msd_task)) return 3;
     return 0;
+}
+
+Z62_PLUGIN_INSTALL(menu_snapshot_diag)
+{
+    (void)api;
+    return menu_snapshot_diag_install();
 }
 #endif

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from module import build as build_native
+import feature_table
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'plugins/extensions.c'
@@ -13,6 +14,8 @@ SOURCE = ROOT / 'plugins/extensions.c'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', choices=sorted(feature_table.PROFILES),
+                        help='named feature profile: nightly or release')
     parser.add_argument('--portrait', action='store_true',
                         help='rotate the LCD shooting and supported menu UI')
     parser.add_argument('--portrait-no-hooks', action='store_true',
@@ -164,103 +167,36 @@ def main():
                         help='capture video UI geometry and image angles to Z62UI.BIN (diagnostic)')
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
+    parser.add_argument('--menu-locale', action='store_true',
+                        help='localized setup-menu labels (EN/SC/TC) using the native text catalog (experimental)')
+    parser.add_argument('--focal-length', action='store_true',
+                        help='Add focal length and its setup menu switch')
     args = parser.parse_args()
-    if args.battery_percent:
-        if args.no_module_config or args.raw_menu_test or args.menu_page_diag or args.focus_probe:
-            parser.error('--battery-percent requires the normal module configuration')
-        args.portrait = True
-        args.portrait_live_invalidate_probe_hook = True
-    if args.write_latency_bench and (args.write_bench or args.write_bench_4k24 or args.write_zrv_bench):
-        parser.error('--write-latency-bench is mutually exclusive with --write-bench and --write-bench-4k24')
-    if args.write_bench_4k24:
-        args.write_bench = True
-    if args.write_zrv_bench_video or args.write_zrv_bench_direct or args.write_zrv_bench_dual:
-        args.write_zrv_bench = True
-    if args.write_zrv_bench_dual:
-        args.write_zrv_bench_video = True
+    feature_table.validate_profiles()
+    if args.profile:
+        for key in feature_table.PROFILES[args.profile]:
+            feature = feature_table.FEATURE_BY_KEY[key]
+            if feature.kind != 'option':
+                setattr(args, feature.dest, True)
+        for key, value in feature_table.PROFILE_OPTIONS.get(args.profile, {}).items():
+            setattr(args, feature_table.FEATURE_BY_KEY[key].dest, value)
+    errors = feature_table.validate_configuration(vars(args))
+    if errors:
+        parser.error('; '.join(errors))
+    active = feature_table.resolve_features(vars(args))
+    for key in active:
+        feature = feature_table.FEATURE_BY_KEY[key]
+        if feature.kind != 'option':
+            setattr(args, feature.dest, True)
     if args.write_zrv_bench:
         args.write_bench_volume = 'A' if args.write_bench_volume == 'auto' else args.write_bench_volume
-    if args.portrait_video_ui_diag:
-        args.portrait_popup_diag = True
-    if args.portrait_popup_diag and not (args.raw12_video and args.portrait_live_invalidate_probe_hook):
-        parser.error('--portrait-popup-diag requires RAW video and the live invalidation probe')
-    if args.grid_2x2 and not args.grid:
-        parser.error('--grid-2x2 requires --grid')
-    if args.grid_qemu_test and not args.grid:
-        parser.error('--grid-qemu-test requires --grid')
-    if args.grid_probe and not args.grid:
-        parser.error('--grid-probe requires --grid')
-    if args.grid_direct_test and not (args.grid and args.grid_probe):
-        parser.error('--grid-direct-test requires --grid and --grid-probe')
-    if args.grid_direct_off and not (args.grid and args.grid_probe):
-        parser.error('--grid-direct-off requires --grid and --grid-probe')
-    if args.grid_direct_test and args.grid_direct_off:
-        parser.error('--grid-direct-test and --grid-direct-off are mutually exclusive')
-    if args.grid_direct_style is not None and not args.grid_direct_test:
-        parser.error('--grid-direct-style requires --grid-direct-test')
-    if args.grid_direct_style is not None and not 0 <= args.grid_direct_style <= 4:
-        parser.error('--grid-direct-style must be 0..4 (off/4x4/3x3/golden/2x2)')
-
-    if not (args.portrait or args.evf or args.movie or args.video_rotation or args.waveform or args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.write_zrv_bench_video or args.write_zrv_bench_direct or args.focus_probe or args.raw12_video or args.raw12_standby_probe or args.raw_menu_test or args.grid or args.menu_page_diag or args.menu_snapshot_diag or args.menu_sdk_test or not args.no_module_config):
+    if not feature_table.has_selected_feature(vars(args)):
         parser.error('select at least one feature')
     source = SOURCE
+    feature_table.validate_resources()
+    feature_table.write_generated_headers()
     module_config_enabled = not args.no_module_config
     loaded_indicator_enabled = not args.no_loaded_indicator and module_config_enabled
-    if (args.nef_dump+args.write_bench+args.write_latency_bench+args.write_zrv_bench+args.raw12_video+args.menu_page_diag+args.menu_snapshot_diag)>1:
-        parser.error('RAW12 video, NEF dump, write-bench/latency-bench and menu diagnostics are mutually exclusive')
-    if (args.menu_page_diag or args.menu_snapshot_diag or args.menu_sdk_test) and (args.portrait or args.evf or args.movie or args.video_rotation or args.focus_probe or args.grid):
-        parser.error('menu diagnostics must be built without UI, movie, grid or focus hooks')
-    if (args.menu_snapshot_diag or args.menu_sdk_test) and not args.no_module_config:
-        parser.error('standalone menu tests require --no-module-config')
-    if args.menu_sdk_test and (args.raw12_video or args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.write_zrv_bench_video or args.menu_page_diag or args.menu_snapshot_diag):
-        parser.error('--menu-sdk-test is a standalone menu test')
-    if args.raw_menu_test and (args.raw12_video or args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.write_zrv_bench_video or args.menu_page_diag or args.menu_snapshot_diag or args.menu_sdk_test):
-        parser.error('--raw-menu-test is a standalone menu test')
-    if args.write_bench_volume != 'auto' and not (args.write_bench or args.write_latency_bench or args.write_zrv_bench):
-        parser.error('--write-bench-volume requires --write-bench, --write-bench-4k24 or --write-latency-bench')
-    if args.raw12_video_write_chunk != 2097152 and not args.raw12_video:
-        parser.error('--raw12-video-write-chunk requires --raw12-video')
-    if args.raw12_video_mxic_test and not args.raw12_video:
-        parser.error('--raw12-video-mxic-test requires --raw12-video')
-    if args.raw12_video_direct_write and not args.raw12_video:
-        parser.error('--raw12-video-direct-write requires --raw12-video')
-    if args.raw12_video_coalesce_gaps and not args.raw12_video:
-        parser.error('--raw12-video-coalesce-gaps requires --raw12-video')
-    if args.raw12_video_10bit and not args.raw12_video:
-        parser.error('--raw12-video-10bit requires --raw12-video')
-    if args.raw12_video_mxic_window and not args.raw12_video:
-        parser.error('--raw12-video-mxic-window requires --raw12-video')
-    if args.raw12_video_no_preview_ring and not args.raw12_video:
-        parser.error('--raw12-video-no-preview-ring requires --raw12-video')
-    if args.raw12_video_standby_test and not args.raw12_video:
-        parser.error('--raw12-video-standby-test requires --raw12-video')
-    if args.raw12_standby_probe and (args.raw12_video or args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.write_zrv_bench_video or args.write_zrv_bench_direct):
-        parser.error('--raw12-standby-probe is standalone and cannot be combined with RAW video or write benchmarks')
-    if args.raw12_video_wide_dma and not args.raw12_video:
-        parser.error('--raw12-video-wide-dma requires --raw12-video')
-    if args.raw12_video_advance2 and not args.raw12_video:
-        parser.error('--raw12-video-advance2 requires --raw12-video')
-    if args.raw12_video_pool_probe and not args.raw12_video:
-        parser.error('--raw12-video-pool-probe requires --raw12-video')
-    if args.opengate and not args.raw12_video:
-        parser.error('--opengate requires --raw12-video')
-    if args.opengate_mov and not args.opengate:
-        parser.error('--opengate-mov requires --opengate')
-    if (args.raw12_hook_priority or args.raw12_hook_core != 1 or args.raw12_card_priority or args.raw12_card_core != 1) and not (args.raw12_video or args.write_zrv_bench):
-        parser.error('task priority/core options require --raw12-video or --write-zrv-bench')
-    if args.raw12_video_hplus_table and (not args.raw12_video or not args.raw12_video_mxic_test):
-        parser.error('--raw12-video-hplus-table requires video and MXIC diagnostics')
-    if (args.raw12_video_write_bench or args.raw12_video_queue_trace) and not args.raw12_video_source_trace:
-        parser.error('RST diagnostics require --raw12-video-source-trace')
-
-    portrait_hook_options = (args.portrait_no_hooks, args.portrait_draw_hook, args.portrait_nav_hook,
-                             args.portrait_touch_hook, args.portrait_live_hook, args.portrait_live_probe_hook, args.portrait_touch_slot_hook,
-                             args.portrait_page_hook, args.portrait_menu_refresh_hook,
-                             args.portrait_live_invalidate_probe_hook)
-    if any(portrait_hook_options) and not (args.portrait or args.raw12_video):
-        parser.error('portrait hook diagnostics require --portrait or --raw12-video')
-    if sum(portrait_hook_options) > 1:
-        parser.error('portrait hook diagnostic options are mutually exclusive')
 
     portrait = args.portrait or args.evf or args.focus_probe or args.portrait_live_probe_hook or args.portrait_live_invalidate_probe_hook
     portrait_draw_hook = args.portrait_draw_hook or args.portrait_nav_hook or args.portrait_touch_hook or args.portrait_live_hook or args.portrait_live_probe_hook or args.portrait_live_invalidate_probe_hook or args.portrait_touch_slot_hook or args.portrait_page_hook or args.portrait_menu_refresh_hook
@@ -268,7 +204,8 @@ def main():
     portrait_touch_hook = args.portrait_touch_hook or args.portrait_live_hook or args.portrait_live_probe_hook or args.portrait_live_invalidate_probe_hook or args.portrait_touch_slot_hook or args.portrait_page_hook or args.portrait_menu_refresh_hook
     portrait_live_hook = args.portrait_touch_hook or args.portrait_live_hook
     portrait_touch_slot_hook = args.portrait_touch_hook or args.portrait_live_probe_hook or args.portrait_live_invalidate_probe_hook or args.portrait_touch_slot_hook or args.portrait_page_hook or args.portrait_menu_refresh_hook
-    configuration = dict(portrait=portrait,
+    configuration = dict(profile=args.profile,
+                         portrait=portrait,
                          portrait_hooks=portrait and not args.portrait_no_hooks,
                          portrait_draw_hook=portrait and portrait_draw_hook,
                          portrait_nav_hook=portrait and portrait_nav_hook,
@@ -282,6 +219,7 @@ def main():
                          evf=args.evf, movie=args.movie,
                          video_rotation=args.video_rotation,
                          battery_percent=args.battery_percent,
+                         focal_length=args.focal_length,
                          waveform=args.waveform,
                          raw12_video=args.raw12_video, raw_menu_test=args.raw_menu_test,
                          raw12_video_source_trace=args.raw12_video_source_trace,
@@ -329,12 +267,14 @@ def main():
                          menu_sdk_test=args.menu_sdk_test, histogram=False,
                          module_config=module_config_enabled,
                          loaded_indicator=loaded_indicator_enabled,
+                         menu_locale=args.menu_locale,
                          portrait_menu=False)
     raw12_hook = args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.raw12_video or args.raw12_standby_probe
     raw12_export = args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.raw12_standby_probe
     defines = [f'Z62_WITH_PORTRAIT={int(portrait)}',
                'Z62_PORTRAIT_NO_MENU=1',
                f'Z62_WITH_LOADED_INDICATOR={int(loaded_indicator_enabled)}',
+               f'Z62_WITH_MENU_LOCALE={int(args.menu_locale)}',
                f'Z62_WITH_MODULE_CONFIG={int(module_config_enabled)}',
                f'Z62_MENU_PAGE_DIAG={int(args.menu_page_diag)}',
                f'Z62_MENU_SNAPSHOT_DIAG={int(args.menu_snapshot_diag)}',
@@ -419,6 +359,8 @@ def main():
 
     if args.battery_percent:
         defines.append('Z62_BATTERY_PERCENT=1')
+    if args.focal_length:
+        defines.append('Z62_FOCAL_LENGTH=1')
     image, report = build_native(source, defines)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)

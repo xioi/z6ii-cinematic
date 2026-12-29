@@ -2,6 +2,8 @@
 #ifndef Z62_MOVIE_LIMIT_H
 #define Z62_MOVIE_LIMIT_H
 #include "z62.h"
+#include "plugin.h"
+#include "resource_ids.h"
 
 #ifndef Z62_RAW12_VIDEO
 #define Z62_RAW12_VIDEO 0
@@ -16,9 +18,9 @@
 #define ML_STOCK_MS 1799000u
 #define ML_MAX_MS 359999000u
 #define ML_DISPLAY_MAX_MS 59999000u
-#define ML_UI_SLOT 0xc296e254u
+#define ML_UI_SLOT Z62_HOOK_MOVIE_UI
 #define ML_UI_NATIVE 0x1045aafbu
-#define ML_RECORD_SLOT 0xc1f5926cu
+#define ML_RECORD_SLOT Z62_HOOK_MOVIE_RECORD
 #define ML_RECORD_NATIVE 0x104a83f3u
 /* Native movie-format table lookup (0x10523e0a, Thumb pointer). */
 #define ML_FORMAT_LOOKUP 0x10523e0bu
@@ -33,7 +35,7 @@
 #if Z62_RAW12_VIDEO
 static z62_u32 movie_limit_raw_enabled(void)
 {
-    return z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u)!=0u;
+    return z62_raw12_enabled();
 }
 
 static z62_u32 movie_limit_raw_suppress_mov(void)
@@ -160,7 +162,9 @@ static z62_u32 movie_limit_capacity(z62_u32 config)
     if (!hi && lo<=reserve) return 0;
     hi-=lo<reserve;
     lo-=reserve;
+#if Z62_RAW12_VIDEO
     z62_u32 raw_lo=lo,raw_hi=hi;
+#endif
     if (!ML_BYTE(config+4) && ML_BYTE(config+6)<=1 && !ML_BYTE(volume+0x1c) && hi) {
         lo=0xffffffffu;
         hi=0;
@@ -253,5 +257,18 @@ static void movie_limit_install(void)
     __asm__ volatile("dmb sy" ::: "memory");
     ML_WORD(ML_RECORD_SLOT)=(z62_u32)movie_limit_record;
     ML_WORD(ML_UI_SLOT)=(z62_u32)movie_limit_ui;
+}
+
+Z62_PLUGIN_READY(movie_limit)
+{
+    (void)api;
+    return movie_limit_ready() ? 0u : 2u;
+}
+
+Z62_PLUGIN_INSTALL(movie_limit)
+{
+    (void)api;
+    movie_limit_install();
+    return 0u;
 }
 #endif

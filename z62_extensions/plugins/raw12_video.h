@@ -987,7 +987,7 @@ static int rv_open_unique(void)
 {
     if(!rv_file_seq_loaded) {
         rv_file_seq_loaded=1;
-        z62_u32 saved=z62_user_config_get(Z62_RAW12_FILE_SEQ_CONFIG_KEY,0u);
+        z62_u32 saved=z62_cfg_get_raw12_file_seq();
         if(saved && saved<1000u) {
             rv_file_seq=saved;
             rv_file_seq_saved=saved;
@@ -1832,7 +1832,7 @@ static void rv_close(void)
     rv_file=-1;
 #if Z62_RAW12_VIDEO
     if(rv_file_seq && rv_file_seq!=rv_file_seq_saved &&
-       z62_user_config_set(Z62_RAW12_FILE_SEQ_CONFIG_KEY,rv_file_seq)==Z62_USER_CONFIG_OK)
+       z62_cfg_set_raw12_file_seq(rv_file_seq)==Z62_USER_CONFIG_OK)
         rv_file_seq_saved=rv_file_seq;
 #endif
 #if Z62_RAW12_VIDEO_MXIC_WINDOW

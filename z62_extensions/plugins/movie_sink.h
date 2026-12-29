@@ -3,7 +3,7 @@
 #define Z62_MOVIE_SINK_H
 #include "raw12_config.h"
 
-#define MS_CALLBACKS 0xc1f2d598u
+#define MS_CALLBACKS Z62_HOOK_MOVIE_SINK
 #define MS_OPEN_RETURN 0x1053995eu
 #define MS_SINK_HANDLE 0x5a360001u
 #define MS_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -18,8 +18,7 @@ static z62_u32 ms_opens;
 
 static z62_u32 ms_want(void)
 {
-    return z62_raw12_suppress_mov() &&
-           z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u);
+    return z62_raw12_suppress_mov() && z62_raw12_enabled();
 }
 
 static int ms_open(const void *context,z62_u32 mode)

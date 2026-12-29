@@ -6,7 +6,7 @@
 #include "opengate_menu.h"
 #include "opengate_icon_assets.h"
 
-#define OG_MOVIE_PAGE_HEADER 0xc18526ccu
+#define OG_MOVIE_PAGE_HEADER Z62_HOOK_MOVIE_MENU
 #define OG_MOVIE_PAGE_CALLBACKS 0x1096cfe0u
 #define OG_SIZE_PAGE_CALLBACKS 0x1096d01cu
 #define OG_MOVIE_FRAME_ROW_ID 0x196cu
@@ -23,8 +23,8 @@ static z62_u32 og_size_callbacks[5];
 static z62_u32 og_page_hooks_installed;
 
 #define OG_NATIVE_ATLAS 0x1105e418u
-#define OG_ATLAS_SLOT 0xc18107b4u
-#define OG_ICON_MAP_SLOT 0xc18107b8u
+#define OG_ATLAS_SLOT Z62_HOOK_OPENGATE_ATLAS
+#define OG_ICON_MAP_SLOT Z62_HOOK_OPENGATE_ICON_MAP
 #define OG_FACTORY_ICONS 0x15e4u
 #define OG_CUSTOM_ICONS 5u
 #define OG_ICON_ENTRY_BYTES 20u
@@ -133,7 +133,7 @@ static void og_movie_value(z62_u32 page)
 static void og_menu_hooks_install(void)
 {
     if(og_page_hooks_installed) return;
-    z62_u32 size_page=og_page_find(0xc1852744u);
+    z62_u32 size_page=og_page_find(Z62_HOOK_MOVIE_SIZE_MENU);
     z62_u32 movie_page=og_page_find(OG_MOVIE_PAGE_HEADER);
     if(!size_page || !movie_page) return;
     if(og_read_u32(size_page+0x10u)!=OG_SIZE_PAGE_CALLBACKS ||

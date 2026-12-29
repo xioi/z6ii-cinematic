@@ -2,11 +2,16 @@
 #ifndef Z62_RAW12_HOOK_ONLY_H
 #define Z62_RAW12_HOOK_ONLY_H
 #include "z62.h"
+#include "plugin.h"
 #include "user_config.h"
 #include "raw12_config.h"
 #if Z62_RAW12_VIDEO
 #include "movie_sink.h"
 #include "exposure_index.h"
+#endif
+
+#if Z62_PORTRAIT_POPUP_DIAG
+static void portrait_popup_export_step(void);
 #endif
 
 #ifndef Z62_RAW12_VIDEO
@@ -91,10 +96,9 @@
 #define RH_WORD(a) (*(volatile z62_u32 *)(a))
 #define RH_BYTE(a) (*(volatile unsigned char *)(a))
 #define RH_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
-#define RH_MIPU_SLOT 0xc1801ed4u
+#define RH_MIPU_SLOT Z62_HOOK_RAW_MIPU
 #define RH_MOVIE_ACTIVE 0xc18117a8u
 #define RH_TICK 0x04266008u
-#define RH_RAW12_CONFIG_KEY 0x5a620100u
 
 #if Z62_RAW12_VIDEO
 #define RV_SOURCE_EVENT_COUNT 8u
@@ -722,7 +726,7 @@ static void raw12_hook_worker(void *ignored)
 #if Z62_RAW12_VIDEO || Z62_NEF_DUMP || Z62_RAW12_WRITE_BENCH || Z62_RAW12_WRITE_LATENCY_BENCH || Z62_RAW12_WRITE_ZRV_BENCH
         if(RH_WORD(RH_MIPU_SLOT)==(z62_u32)raw12_hook_event) {
 #if Z62_RAW12_VIDEO
-            if(z62_user_config_get(RH_RAW12_CONFIG_KEY,1u)) raw12_capture_step();
+            if(z62_raw12_enabled()) raw12_capture_step();
             else if(RH_BYTE(RH_MOVIE_ACTIVE)!=1u) rv_start_attempted=0;
 #else
             raw12_capture_step();
@@ -734,8 +738,7 @@ static void raw12_hook_worker(void *ignored)
 #endif
         z62_u32 delay=10;
 #if Z62_RAW12_VIDEO
-        if(rv_open && (raw12_single_fps_numerator>=50u || raw12_single_fps_numerator==60000u))
-            delay=(__atomic_load_n(&raw12_hook_frames,__ATOMIC_RELAXED)!=rv_last_frame) ? 0u : 1u;
+        if(rv_open) delay=1;
 #endif
         if(delay) RH_CALL(0x103dec95,void,z62_u32)(delay);
     }
@@ -787,5 +790,11 @@ static z62_u32 raw12_hook_only_install(void)
     og_frame_border_install();
 #endif
     return 0;
+}
+
+Z62_PLUGIN_INSTALL(raw12_hook_only)
+{
+    (void)api;
+    return raw12_hook_only_install();
 }
 #endif

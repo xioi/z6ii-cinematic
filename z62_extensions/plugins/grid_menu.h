@@ -2,6 +2,8 @@
 #ifndef Z62_GRID_MENU_H
 #define Z62_GRID_MENU_H
 #include "z62.h"
+#include "resource_ids.h"
+#include "feature_labels.h"
 
 /* C 1.70 native framing-grid page. This storage remains live until power-off.
  *
@@ -60,8 +62,8 @@ static const unsigned char z62_grid_style_order[Z62_GRID_MENU_ROWS]={
 #define Z62_GRID_MENU_LAYOUT 0x118827ecu /* row-count word == 4 */
 #endif
 #define Z62_GRID_MENU_EVENTS 17u
-#define Z62_GRID_MENU_SLOT 250u /* menu.h reserves 255/256 for setup rows. */
-#define Z62_GRID_MENU_ID 0x2ff8u
+#define Z62_GRID_MENU_SLOT Z62_TEXT_SLOT_GRID_OFF /* slots 250..254 */
+#define Z62_GRID_MENU_ID Z62_ROW_ID_GRID_BASE
 
 typedef z62_u32 (*z62_grid_menu_fn)(z62_u32,z62_u32,z62_u32,z62_u32);
 
@@ -141,8 +143,8 @@ static z62_u32 z62_grid_menu_init(z62_u32 page,z62_u32 b,z62_u32 c,z62_u32 d)
     return ((z62_u32 (*)(z62_u32,z62_u32,z62_u32))0x1063de25)(page,id,1);
 }
 
-static volatile z62_u32 *const grid_menu_header=(volatile z62_u32 *)0xc18509a4u;
-static volatile z62_u32 *const grid_menu_page=(volatile z62_u32 *)0xc2b9b58cu;
+static volatile z62_u32 *const grid_menu_header=(volatile z62_u32 *)Z62_HOOK_GRID_MENU_HEADER;
+static volatile z62_u32 *const grid_menu_page=(volatile z62_u32 *)Z62_HOOK_GRID_MENU_PAGE;
 static const z62_u32 *const stock_grid_rows=(const z62_u32 *)0x116e6598u;
 static const z62_u32 *const stock_grid_maps=(const z62_u32 *)0x117237e4u;
 static const z62_u32 *const stock_grid_callbacks=(const z62_u32 *)0x1096daf8u;
@@ -188,6 +190,11 @@ static void z62_grid_menu_publish(z62_u32 golden_text)
         const z62_u32 *events=(const z62_u32 *)stock_grid_maps[stock_row];
         for(z62_u32 col=0;col<7;++col)
             z62_grid_menu.rows[row][col]=stock_grid_rows[stock_row*7+col];
+#if Z62_WITH_MENU_LOCALE
+        if(style==Z62_GRID_OFF && golden_text) {
+            z62_grid_menu.rows[row][0]=Z62_LABEL_OFF;
+        } else
+#endif
         if(style==Z62_GRID_GOLDEN && golden_text) {
             z62_grid_menu.rows[row][0]=golden_text;
         } else {

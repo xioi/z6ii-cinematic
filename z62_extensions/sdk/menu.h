@@ -2,13 +2,14 @@
 #ifndef Z62_MENU_H
 #define Z62_MENU_H
 #include "z62.h"
+#include "resource_ids.h"
 
 /* C 1.70 platform binding for owned rows prepended to the setup menu. */
-#define Z62_SETUP_MENU 0xc1853e24u
+#define Z62_SETUP_MENU Z62_HOOK_SETUP_MENU
 #ifndef Z62_MENU_SLOT
-#define Z62_MENU_SLOT 255u /* Grid labels use slots 250 through 254. */
+#define Z62_MENU_SLOT Z62_TEXT_SLOT_SETUP_ROW_BASE
 #endif
-#define Z62_MENU_ROW_ID 0x2fffu
+#define Z62_MENU_ROW_ID Z62_ROW_ID_SETUP_ROW_BASE
 #define Z62_MENU_ROWS 43u
 #define Z62_MENU_EVENTS 61u
 #ifndef Z62_MENU_EXTRA_ROWS
@@ -43,9 +44,14 @@ static inline void z62_menu_set_label(z62_u32 row,const char *label)
     z62_menu_dynamic_label(label,Z62_MENU_SLOT+row,0);
 }
 
-static inline void z62_menu_setup_row_value(z62_u32 row,z62_u32 value)
+static inline void z62_menu_set_label_slot(z62_u32 slot,const char *label)
 {
-    z62_u32 page=((z62_u32 (*)(z62_u32,z62_u32))Z62_SETUP_PAGE_FIND)(2u,Z62_SETUP_PAGE_ID);
+    z62_menu_dynamic_label(label,slot,0);
+}
+
+static inline void z62_menu_update_page_row_value(z62_u32 page_id,z62_u32 row,z62_u32 value)
+{
+    z62_u32 page=((z62_u32 (*)(z62_u32,z62_u32))Z62_SETUP_PAGE_FIND)(2u,page_id);
     if(!page) return;
     z62_u32 widgets=*(const volatile z62_u32 *)(page+0x24u);
     if(!widgets) return;
@@ -58,6 +64,11 @@ static inline void z62_menu_setup_row_value(z62_u32 row,z62_u32 value)
     /* Force a redraw even when a text value keeps the same dynamic slot. */
     set(widget,0u);
     set(widget,value);
+}
+
+static inline void z62_menu_setup_row_value(z62_u32 row,z62_u32 value)
+{
+    z62_menu_update_page_row_value(Z62_SETUP_PAGE_ID,row,value);
 }
 
 static inline void z62_menu_update_row_value(struct z62_menu_storage *storage,
@@ -94,7 +105,7 @@ static inline z62_u32 z62_menu_prepare_rows(struct z62_menu_storage *storage,
             storage->rows[row][4]|=Z62_MENU_ROW_VALUE_FLAG;
             storage->rows[row][5]=added[row].value_text;
         }
-        storage->rows[row][6]=Z62_MENU_ROW_ID-row;
+        storage->rows[row][6]=Z62_ROW_ID_SETUP_ROW_BASE+row;
         for(z62_u32 i=0;i<Z62_MENU_EVENTS;++i) {
             z62_u32 ev=events[i*4], fn=events[i*4+1], pred=events[i*4+2], dest=events[i*4+3];
             if(ev==0x258 || ev==0x25d || ev==0x27e) {

@@ -4,8 +4,8 @@
 #include "z62.h"
 #include "user_config.h"
 #include "raw12_config.h"
+#include "resource_ids.h"
 
-#define Z62_EI_CONFIG_KEY 0x5a62001bu
 #define Z62_EI_METADATA_MAGIC 0x3149455au
 #define Z62_EI_METADATA_VERSION 1u
 #define Z62_EI_HEADER_WORD 28u
@@ -22,7 +22,7 @@ static const z62_u32 z62_ei_gain_q12[7]={4096u,5161u,6502u,8192u,10321u,13004u,1
 
 static inline z62_u32 z62_ei_raw_step(void)
 {
-    z62_u32 raw=z62_user_config_get(Z62_EI_CONFIG_KEY,0u);
+    z62_u32 raw=z62_cfg_get_ei_step();
     if(!raw) return 0u;
     if(raw<=Z62_EI_STEP_COUNT) return raw;
     for(z62_u32 i=0;i<Z62_EI_STEP_COUNT;++i)
@@ -33,7 +33,7 @@ static inline z62_u32 z62_ei_raw_step(void)
 static inline z62_u32 z62_ei_set_step(z62_u32 step)
 {
     if(step>Z62_EI_STEP_COUNT) return 1u;
-    return z62_user_config_set(Z62_EI_CONFIG_KEY,step)==Z62_USER_CONFIG_OK ? 0u : 1u;
+    return z62_cfg_set_ei_step(step)==Z62_USER_CONFIG_OK ? 0u : 1u;
 }
 
 static z62_u32 z62_ei_cached_base=100u;
@@ -59,7 +59,7 @@ static inline z62_u32 z62_ei_active_step(void)
     z62_u32 step=z62_ei_raw_step();
     if(!step) return 0u;
     if(!z62_ei_base_iso()) return 0u;
-    if(!z62_user_config_get(Z62_RAW12_CONFIG_KEY,1u)) return 0u;
+    if(!z62_raw12_enabled()) return 0u;
     if(*(volatile z62_u32 *)Z62_EI_SHOOTING_MODE!=1u) return 0u;
     return step;
 }
@@ -131,6 +131,8 @@ static inline void z62_ei_update(void)
 {
     z62_u32 step=z62_ei_active_step();
     z62_u32 factor=step ? z62_ei_gain_q12[step-1u] : Z62_EI_GAIN_Q12_ONE;
+    /* Only a pending restore needs gain access at unity or with EI inactive. */
+    if(factor==Z62_EI_GAIN_Q12_ONE && !z62_ei_state_applied) return;
     z62_u32 current[4];
     z62_ei_read_gains(current);
     z62_u32 valid=z62_ei_gains_valid(current);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "z62.h"
-#include "user_config.h"
+#include "config_schema.h"
 
 #ifndef WORD
 #define WORD(a) (*(volatile z62_u32 *)(a))
@@ -8,7 +8,6 @@
 #endif
 #define GUIDE_BYTE(a) (*(volatile unsigned char *)(a))
 
-#define FRAME_GUIDE_CONFIG_KEY 0x5a62001au
 enum {
     FRAME_GUIDE_OFF=0u,
     FRAME_GUIDE_2_35=1u,
@@ -71,14 +70,14 @@ static z62_u32 guide_drawn,guide_drawn_mode,guide_drawn_video,guide_tick;
 
 z62_u32 framing_guide_mode(void)
 {
-    z62_u32 mode=z62_user_config_get(FRAME_GUIDE_CONFIG_KEY,FRAME_GUIDE_OFF);
+    z62_u32 mode=z62_cfg_get_framing_guide();
     return mode<FRAME_GUIDE_MODES ? mode : FRAME_GUIDE_OFF;
 }
 
 z62_u32 framing_guide_set_mode(z62_u32 mode)
 {
     if(mode>=FRAME_GUIDE_MODES) return 1u;
-    return z62_user_config_set(FRAME_GUIDE_CONFIG_KEY,mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
+    return z62_cfg_set_framing_guide(mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
 }
 
 static int guide_opengate_video(void)

@@ -2,12 +2,13 @@
 #ifndef Z62_OPENGATE_PRESET_GUARD_H
 #define Z62_OPENGATE_PRESET_GUARD_H
 #include "z62.h"
+#include "resource_ids.h"
 
 #if Z62_WITH_OPENGATE
 
 #define OG_GUARD_I_STATE 0xc1821998u
 #define OG_GUARD_SCENE 0xc202f700u
-#define OG_GUARD_INPUT_SLOT 0xc1821a50u
+#define OG_GUARD_INPUT_SLOT Z62_HOOK_OPENGATE_GUARD_INPUT
 
 static z62_u32 og_guard_prev_input;
 static z62_u32 og_guard_installed;

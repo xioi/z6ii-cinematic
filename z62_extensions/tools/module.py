@@ -105,7 +105,8 @@ def build(source, defines=(), *, slave=False):
                    '-mfloat-abi=soft', '-Os', '-fPIC', '-fvisibility=hidden',
                    '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
                    '-fno-asynchronous-unwind-tables', '-fno-stack-protector',
-                   '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'sdk')]
+                   '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'sdk'),
+                   '-I', str(ROOT / 'plugins')]
         command.extend('-D' + define for define in defines)
         command.extend(['-c', str(source), '-o', str(obj)])
         subprocess.run(command, check=True)

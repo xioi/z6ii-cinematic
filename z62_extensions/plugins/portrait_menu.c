@@ -4,8 +4,8 @@
 #endif
 #include "z62.h"
 #include "config.h"
-#define Z62_MENU_SLOT 255u /* Grid labels use slots 250 through 254. */
 #include "menu.h"
+#include "plugin.h"
 #include "menu_locale.h"
 #if Z62_WITH_MODULE_CONFIG
 #include "module_config.h"
@@ -83,12 +83,12 @@ static void focus_probe_draw(volatile z62_u32 *message,z62_u32 handled);
 #define PLAYBACK_TASK_STATE (0xc182814cu+0x6cu)
 #define SHOOTING_MODE 0xc253dab8u
 #define LIVE_APP 0xc1821b50u
-#define LIVE_UPDATE (LIVE_APP+0x1cu)
+#define LIVE_UPDATE Z62_HOOK_LIVE_UPDATE
 #define LIVE_UPDATE_STOCK 0x104e9845u
 #define I_MENU_APP 0xc1821a3cu
 #define I_MENU_STATE 0xc1821998u
 #define APP_SWITCH_STOCK 0x1053fc9fu
-#define I_MENU_UPDATE (I_MENU_APP+0x1cu)
+#define I_MENU_UPDATE Z62_HOOK_I_MENU_UPDATE
 #define I_MENU_UPDATE_STOCK 0x105c3785u
 #define I_MENU_EVENT 0x105c4c1du
 #define PICTURE_APP 0xc1823b5cu
@@ -97,19 +97,19 @@ static void focus_probe_draw(volatile z62_u32 *message,z62_u32 handled);
 #define PICTURE_KEY 0x105942b3u
 #define COLOR_KEY 0x105b856fu
 #define COLOR_DETAIL_KEY 0x1065c38du
-#define PICTURE_UPDATE (PICTURE_APP+0x1cu)
+#define PICTURE_UPDATE Z62_HOOK_PICTURE_UPDATE
 #define PICTURE_UPDATE_STOCK 0x1058f3d1u
-#define COLOR_UPDATE (COLOR_APP+0x1cu)
+#define COLOR_UPDATE Z62_HOOK_COLOR_UPDATE
 #define COLOR_UPDATE_STOCK 0x105b8679u
-#define COLOR_DETAIL_UPDATE (COLOR_DETAIL_APP+0x1cu)
+#define COLOR_DETAIL_UPDATE Z62_HOOK_COLOR_DETAIL_UPDATE
 #define COLOR_DETAIL_UPDATE_STOCK 0x1065c4e7u
 #define PICTURE_EVENT 0x1059445bu
 #define COLOR_EVENT 0x105b8617u
 #define COLOR_DETAIL_EVENT 0x1065c46bu
-#define TOUCH_SLOT 0xc181da2cu
+#define TOUCH_SLOT Z62_HOOK_TOUCH
 #define TOUCH_STOCK 0x1054036du
 #define NAV_MODE 0xc1824208u
-#define NAV_SLOT 0xc1824210u
+#define NAV_SLOT Z62_HOOK_NAV
 #define NAV_TABLE 0x123c5e24u
 #define NAV_MODES 18u
 #define NAV_COUNT 0xc20325c8u
@@ -1782,8 +1782,15 @@ static u32 hist_gui_update(u32 a,u32 b,u32 c,u32 d);
 #ifdef Z62_BATTERY_PERCENT
 #include "battery_percent.c"
 #endif
+#ifdef Z62_FOCAL_LENGTH
+static void focal_before_live(void);
+static void focal_after_live(void);
+#endif
 static u32 portrait_live_probe(u32 a,u32 b,u32 c,u32 d)
 {
+#ifdef Z62_FOCAL_LENGTH
+    focal_before_live();
+#endif
 #ifdef Z62_BATTERY_PERCENT
     battery_before_live();
 #endif
@@ -1801,6 +1808,9 @@ static u32 portrait_live_probe(u32 a,u32 b,u32 c,u32 d)
     __atomic_add_fetch(&portrait_live_probe_calls,1,__ATOMIC_RELAXED);
 #ifdef Z62_BATTERY_PERCENT
     battery_after_live();
+#endif
+#ifdef Z62_FOCAL_LENGTH
+    focal_after_live();
 #endif
 #if Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK
     if (output==1 && (output!=old_output || orientation!=old_orientation) &&
@@ -1893,7 +1903,7 @@ static u32 portrait_ready(void)
 enum {
     /* Kind 2 slot zero is empty on C 1.70. */
     ROTATION_PAGE_ID=0, ROTATION_PAGE_WORDS=11, ROTATION_EVENTS=16,
-    ROTATION_ENABLE_ID=0x2fe0u, ROTATION_TITLE_ID=0x0a25u,
+    ROTATION_ENABLE_ID=Z62_ROW_ID_ROTATION_ENABLE, ROTATION_TITLE_ID=0x0a25u,
     ROTATION_TITLE_WIDGET=2
 };
 #define ROTATION_PAGE 0xc2b9722cu
@@ -1924,7 +1934,7 @@ static void rotation_page_init(const u32 *page)
             if (rotation_menu.title[0])
                 CALL(0x1063941du,void,u32,u32,u32)(title,rotation_menu.title[0],1);
             else {
-                u32 slot=Z62_MENU_SLOT;
+                u32 slot=Z62_TEXT_SLOT_ROTATION_TITLE;
                 CALL(0x1063941du,void,u32,u32,u32)(title,slot,2);
             }
         }
@@ -2280,3 +2290,13 @@ z62_u32 z62_main(const struct z62_api *api)
     return portrait_init(api);
 }
 #endif
+
+Z62_PLUGIN_READY(portrait)
+{
+    return histogram_horizon_ready(api) ? 0u : 3u;
+}
+
+Z62_PLUGIN_INSTALL(portrait)
+{
+    return portrait_init(api);
+}

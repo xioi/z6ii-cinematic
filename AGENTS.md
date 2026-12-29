@@ -9,6 +9,20 @@
 - 保留用户的 SSH commit 签名配置（`commit.gpgsign=true`、`gpg.format=ssh`）；不要用 `git -c commit.gpgsign=false commit` 绕过签名。签名因 key/passphrase 不可用而失败时，停下来告知用户，不要关闭签名提交。
 - commit 后核对 `git log -1 --format='%h %G? %s'`（签名状态应为 `G`）、`git show --stat --summary HEAD` 和 `git status --short`，在交付说明中报告 commit ID、签名状态、构建/测试状态和仍未提交的工作。
 
+## 构建系统与资源 ID
+
+- 构建系统位于 `z62_extensions/tools/`：
+  - `feature_table.py`：声明式 feature 表、资源表、配置 schema、插件组合表和 `sdk/resource_ids.h` / `sdk/config_schema.h` / `plugins/plugins.generated.h` 生成器；
+  - `build.py`：配置校验、编译宏生成、构建 manifest；
+  - `module.py`：Clang/ARM 链接和 Z62M 模块打包。
+- `feature_table.py` 是功能开关、profile 和共享资源的单一来源。新功能先加入 `nightly` profile，验证稳定后再加入 `release` profile；profile 规则和 CI 映射见 `docs/building.md`。
+- 新增或修改菜单文本槽位、row id、配置键、hook 点、菜单头和原生文本 ID 时，必须在资源表中登记，再运行 `python3 z62_extensions/tools/feature_table.py --write`。
+- `z62_extensions/sdk/resource_ids.h`、`z62_extensions/sdk/config_schema.h` 和 `z62_extensions/plugins/plugins.generated.h` 是自动生成文件，禁止手工编辑；C 代码必须使用生成的 `Z62_*` 宏，不得重新写魔法数字。
+- 配置项必须在 `feature_table.py` 的 `CONFIG_KEYS` 中声明默认值、类型和范围；业务代码通过生成的 `z62_cfg_get_*` / `z62_cfg_set_*` 访问，不要在插件中直接调用 `z62_user_config_get/set` 或写死默认值（只有集中配置模块的批量保存可以使用 `z62_user_config_set_many`）。
+- 插件入口统一使用 `sdk/plugin.h` 的 `Z62_PLUGIN_READY(name)` / `Z62_PLUGIN_INSTALL(name)`；新增或调整插件文件和初始化顺序时，必须在 `feature_table.py` 的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 登记，而不是在 `extensions.c` 中手写功能级 `#if`。
+- `z62_extensions/sdk/` 只放跨功能复用的模块基础设施；单个功能的业务逻辑、hook 包装和功能私有头文件放在 `z62_extensions/plugins/`。构建同时使用 `-I sdk` 与 `-I plugins`。新增或删除 SDK 文件时同步更新 `z62_extensions/sdk/README.md`。
+- 新增功能必须同时加入 `FEATURES` 表，并声明 `group`、依赖/冲突/隐含关系和选项范围；`build.py` 不再手写功能级校验。`tests/test_feature_table.py` 会检查构建参数覆盖、功能表引用、资源唯一性、槽位范围和生成头文件一致性。
+
 ## RAW 视频诊断工具
 
 在仓库根目录运行以下命令。
@@ -72,7 +86,8 @@ Rust 转换器可在 `zrv_converter` 目录运行 `cargo run --release --bin zrv
 ## 文档撰写指南
 
 - **README.md 与 README.en.md**：`README.md` 由用户维护，未经明确要求不要改动正文；仅允许在用户授权时修改功能表中的使用文档链接。`README.en.md` 必须忠实翻译当前 `README.md`（结构、功能表、安装步骤、命令与风险提示保持一致），不增删用户未写的承诺；README.md 更新后同步重译。
-- **每个功能一个独立文档**：放在 `docs/<feature>.md`（当前：`portrait-ui.md`、`recording-duration.md`、`video-orientation.md`、`raw-video.md`、`opengate.md`、`waveform.md`、`exposure-index.md`、`framing-guide.md`）。不要把多个功能合并回单篇大文档；`docs/module-usage.md` 已不再使用。
+- **SDK 文档**：`z62_extensions/sdk/README.md` 统一说明 SDK 文件用途、资源 ID 规则和构建验证；新增/删除 SDK 文件或资源类别时同步更新。
+- **每个功能一个独立文档**：放在 `docs/<feature>.md`，不要把多个功能合并回单篇大文档；功能文档位于 `docs/portrait-ui.md`、`docs/recording-duration.md`、`docs/video-orientation.md`、`docs/raw-video.md`、`docs/opengate.md`、`docs/waveform.md`、`docs/exposure-index.md`、`docs/framing-guide.md`、`docs/battery-percent.md`、`docs/grid-guide.md`、`docs/focal-length.md`、`docs/menu-localization.md`。
 - **中英文放在同一文件**：中文在前，英文放在同一文件下方并以 `# English` 标题分隔；文件顶部使用 `**中文** | [English](#english) | [返回首页](../README.md)`，英文部分顶部使用 `[中文](#<中文标题锚点>) | **English** | [Back to home](../README.en.md)`。不再创建单独的 `.en.md` 文件。
 - **功能文档基本结构**：功能说明/行为、适用条件与范围、菜单路径与使用步骤、参数或行为细节、已知限制、排查、对应构建参数与相关文档链接。只写当前代码和发布包实际支持的行为；未真机验证或实验性内容必须明确标注，不得把推测写成已确认结论。
 - **链接与锚点**：README 功能表的每个链接必须指向实际存在且可解析的文件/锚点；修改文档文件名或标题时同步更新链接，避免破坏用户已有链接；新增或删除功能时同步更新 README 功能表（正文需授权）、独立文档、README.en.md 翻译以及索引/交叉链接。
