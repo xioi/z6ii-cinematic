@@ -91,10 +91,10 @@
 #define RH_WORD(a) (*(volatile z62_u32 *)(a))
 #define RH_BYTE(a) (*(volatile unsigned char *)(a))
 #define RH_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
-#define RH_MIPU_SLOT 0xc1801ed4u
+#define RH_MIPU_SLOT Z62_HOOK_RAW_MIPU
 #define RH_MOVIE_ACTIVE 0xc18117a8u
 #define RH_TICK 0x04266008u
-#define RH_RAW12_CONFIG_KEY 0x5a620100u
+#define RH_RAW12_CONFIG_KEY Z62_CFG_KEY_RAW12_ENABLE
 
 #if Z62_RAW12_VIDEO
 #define RV_SOURCE_EVENT_COUNT 8u

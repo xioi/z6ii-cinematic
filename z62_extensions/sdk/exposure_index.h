@@ -4,8 +4,9 @@
 #include "z62.h"
 #include "user_config.h"
 #include "raw12_config.h"
+#include "resource_ids.h"
 
-#define Z62_EI_CONFIG_KEY 0x5a62001bu
+#define Z62_EI_CONFIG_KEY Z62_CFG_KEY_EI
 #define Z62_EI_METADATA_MAGIC 0x3149455au
 #define Z62_EI_METADATA_VERSION 1u
 #define Z62_EI_HEADER_WORD 28u

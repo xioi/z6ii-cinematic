@@ -9,8 +9,8 @@ static u32 battery_depth, battery_output;
  * normal teardown releases the text object and font cache with the other HUD
  * controls. Never replace a slot occupied by another native control. */
 #define BATTERY_POOL_SLOT 1199u
-#define BATTERY_LABEL_SLOT 286u
-#define BATTERY_TEXT_ID 0x2f20u
+#define BATTERY_LABEL_SLOT Z62_TEXT_SLOT_BATTERY_PERCENT
+#define BATTERY_TEXT_ID Z62_NATIVE_TEXT_BATTERY_OBJECT
 static u32 battery_sampled,battery_sample_tick,battery_sample_source;
 static u32 battery_percent=0xffffffffu;
 static u32 battery_text_value=0xffffffffu,battery_text_object,battery_text_orientation;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "z62.h"
 #include "user_config.h"
+#include "resource_ids.h"
 
 #ifndef WORD
 #define WORD(a) (*(volatile z62_u32 *)(a))
@@ -8,7 +9,7 @@
 #endif
 #define GUIDE_BYTE(a) (*(volatile unsigned char *)(a))
 
-#define FRAME_GUIDE_CONFIG_KEY 0x5a62001au
+#define FRAME_GUIDE_CONFIG_KEY Z62_CFG_KEY_FRAMING_GUIDE
 enum {
     FRAME_GUIDE_OFF=0u,
     FRAME_GUIDE_2_35=1u,

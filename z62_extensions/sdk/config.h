@@ -5,6 +5,7 @@
 #include "wifi_regions.h"
 #include "playback_filter_config.h"
 #include "user_config.h"
+#include "resource_ids.h"
 
 #define Z62_CFG_NO_GRID 0xffffffffu
 #define Z62_DISP_PAGES 4u
@@ -75,7 +76,7 @@ struct z62_config {
     z62_u32 pixel_shift;
 };
 
-#define Z62_CONFIG_USER_KEY_BASE 0x5a620000u
+#define Z62_CONFIG_USER_KEY_BASE Z62_CFG_KEY_PROFILE_BASE
 #define Z62_CONFIG_USER_MARKER 0x5a62c0deu
 static struct z62_config z62_config_current=Z62_CONFIG_DEFAULTS;
 static z62_u32 z62_config_pending;

@@ -5,7 +5,7 @@
 #include "menu.h"
 #include "raw12_config.h"
 
-#define OG_VIDEO_HEADER 0xc1852744u
+#define OG_VIDEO_HEADER Z62_HOOK_MOVIE_SIZE_MENU
 #define OG_VIDEO_ROWS_SRC 0x1176c33cu
 #define OG_VIDEO_MAPS_SRC 0x1178f420u
 #define OG_VIDEO_ROW_COUNT 15u
@@ -24,16 +24,16 @@
 #define OG_VIDEO_OPEN60_ROW 16u
 #define OG_VIDEO_COUNT 0x8000fu
 #define OG_VIDEO_COUNT_FINAL (OG_VIDEO_COUNT+OG_VIDEO_OPEN_COUNT)
-#define OG_VIDEO_ITEM_ROW_ID_24 0x2fa0u
-#define OG_VIDEO_ITEM_ROW_ID_60 0x2fa1u
-#define OG_VIDEO_ITEM_ROW_ID_25 0x2fa2u
-#define OG_VIDEO_ITEM_ROW_ID_30 0x2fa3u
-#define OG_VIDEO_ITEM_ROW_ID_50 0x2fa4u
-#define OG_VIDEO_LABEL_SLOT_24 10u
-#define OG_VIDEO_LABEL_SLOT_25 11u
-#define OG_VIDEO_LABEL_SLOT_30 12u
-#define OG_VIDEO_LABEL_SLOT_50 13u
-#define OG_VIDEO_LABEL_SLOT_60 14u
+#define OG_VIDEO_ITEM_ROW_ID_24 Z62_ROW_ID_OPENGATE_24
+#define OG_VIDEO_ITEM_ROW_ID_60 Z62_ROW_ID_OPENGATE_60
+#define OG_VIDEO_ITEM_ROW_ID_25 Z62_ROW_ID_OPENGATE_25
+#define OG_VIDEO_ITEM_ROW_ID_30 Z62_ROW_ID_OPENGATE_30
+#define OG_VIDEO_ITEM_ROW_ID_50 Z62_ROW_ID_OPENGATE_50
+#define OG_VIDEO_LABEL_SLOT_24 Z62_TEXT_SLOT_OPENGATE_24
+#define OG_VIDEO_LABEL_SLOT_25 Z62_TEXT_SLOT_OPENGATE_25
+#define OG_VIDEO_LABEL_SLOT_30 Z62_TEXT_SLOT_OPENGATE_30
+#define OG_VIDEO_LABEL_SLOT_50 Z62_TEXT_SLOT_OPENGATE_50
+#define OG_VIDEO_LABEL_SLOT_60 Z62_TEXT_SLOT_OPENGATE_60
 #define OG_ICON_ID_24 0x15e4u
 #define OG_ICON_ID_60 0x15e5u
 #define OG_ICON_ID_25 0x15e6u
@@ -87,7 +87,7 @@ static inline void og_video_call_pick(z62_u32 address)
 
 static inline void og_video_label(z62_u32 slot,const char *label)
 {
-    ((void (*)(const char *,z62_u32,z62_u32))0x10639c5bu)(label,Z62_MENU_SLOT+slot,0);
+    z62_menu_dynamic_label(label,slot,0);
 }
 
 static z62_u32 og_video_icon_current(void)
@@ -239,7 +239,7 @@ static void og_video_fill_open_row(z62_u32 dest,z62_u32 src_row,
 {
     const volatile z62_u32 *src_rows=(const volatile z62_u32 *)OG_VIDEO_ROWS_SRC;
     og_video_copy_row(dest,src_rows+src_row*7u);
-    og_video_rows[dest][0]=Z62_MENU_SLOT+slot;
+    og_video_rows[dest][0]=slot;
     og_video_rows[dest][4]=0x1201u;
     og_video_rows[dest][5]=icon;
     og_video_rows[dest][6]=row_id;

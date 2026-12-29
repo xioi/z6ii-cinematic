@@ -95,13 +95,13 @@ static z62_u32 og_table_base(void)
  * that layer is transparent. When the movie live view is active and OpenGate
  * is selected, clear the guide pixels (color 0xff464646) in that layer after
  * the native update and flush the changed lines to memory. */
-#define OG_FRAME_LAYER_SLOT 0xc181d3b0u
+#define OG_FRAME_LAYER_SLOT Z62_HOOK_OPENGATE_FRAME_LAYER
 #define OG_FRAME_LAYER_WIDTH 720u
 #define OG_FRAME_LAYER_HEIGHT 480u
 #define OG_FRAME_LAYER_BYTES (OG_FRAME_LAYER_WIDTH*OG_FRAME_LAYER_HEIGHT*4u)
 #define OG_FRAME_GUIDE_COLOR 0xff464646u
 #define OG_OVERLAY_SIZE 0x1063839bu
-#define OG_LIVE_UPDATE_SLOT 0xc1821b6cu
+#define OG_LIVE_UPDATE_SLOT Z62_HOOK_LIVE_UPDATE
 #define OG_LIVE_UPDATE_STOCK 0x104e9845u
 
 static void og_dcache_clean_range(const void *address,z62_u32 length)
@@ -2294,7 +2294,7 @@ static z62_u32 og_video_schedule_reapply(void)
     return 1u;
 }
 
-#define OG_RECORD_SLOT 0xc1f5926cu
+#define OG_RECORD_SLOT Z62_HOOK_MOVIE_RECORD
 static volatile z62_u32 og_record_native;
 
 static void og_record_apply(void)

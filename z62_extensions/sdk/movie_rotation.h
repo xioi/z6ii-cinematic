@@ -2,14 +2,15 @@
 #ifndef Z62_MOVIE_ROTATION_H
 #define Z62_MOVIE_ROTATION_H
 #include "code_copy.h"
+#include "resource_ids.h"
 
 #define MROT_WORD(address) (*(volatile z62_u32 *)(address))
 #define MROT_NATIVE(address, result, ...) ((result (*)(__VA_ARGS__))(address))
 #define MROT_COUNT(table) (sizeof(table)/sizeof((table)[0]))
 
 enum {
-    MROT_TASK_SLOT=0xc1f2d84cu, MROT_TASK_NATIVE=0x104e2141u,
-    MROT_CONTROL_SLOT=0xc1811550u, MROT_CONTROL=0xc1f2d858u,
+    MROT_TASK_SLOT=Z62_HOOK_MOVIE_TASK, MROT_TASK_NATIVE=0x104e2141u,
+    MROT_CONTROL_SLOT=Z62_HOOK_MOVIE_CONTROL, MROT_CONTROL=0xc1f2d858u,
     MROT_LAST_FILE=10, MROT_FILE_BASE=0x3f0, MROT_FILE_STRIDE=0x88,
     MROT_FILE_CONTEXT=0x2c, MROT_OPEN_REPLY=0x160, MROT_SPLIT_REPLY=0x318,
     MROT_MATRIX=0x109

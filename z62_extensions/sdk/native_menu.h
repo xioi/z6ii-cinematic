@@ -89,7 +89,7 @@ static z62_u32 z62_native_menu_prepare(struct z62_native_menu *menu,z62_u32 titl
     menu->title[0]=title_id;
     menu->title[1]=1;
     if(!title_id) for(z62_u32 i=0;i<24u;++i) menu->title[i]=0;
-    menu->header[0]=setup_header[0];
+    menu->header[0]=stock_header[0];
     menu->header[1]=layouts[count-2u];
     menu->header[2]=(z62_u32)menu->title;
     menu->header[3]=(z62_u32)menu->rows;
@@ -99,7 +99,7 @@ static z62_u32 z62_native_menu_prepare(struct z62_native_menu *menu,z62_u32 titl
     for(z62_u32 row=0;row<count;++row) {
         for(z62_u32 col=0;col<7u;++col) menu->rows[row][col]=stock_rows[col];
         menu->rows[row][0]=items[row].text_id;
-        if(items[row].text_id>=Z62_MENU_SLOT) menu->rows[row][4]=0x1200u;
+        if(items[row].text_id>=Z62_TEXT_SLOT_SETUP_ROW_BASE && items[row].text_id<Z62_TEXT_SLOT_LIMIT) menu->rows[row][4]=0x1200u;
         menu->rows[row][6]=items[row].row_id;
         for(z62_u32 i=0;i<Z62_NATIVE_MENU_EVENTS;++i) {
             const z62_u32 *event=stock_events+i*4u;
@@ -121,15 +121,21 @@ static z62_u32 z62_native_menu_prepare(struct z62_native_menu *menu,z62_u32 titl
     return 0;
 }
 
-static z62_u32 z62_native_menu_show(struct z62_native_menu *menu)
+static z62_u32 z62_native_menu_show_parent(struct z62_native_menu *menu,z62_u32 parent)
 {
     if(!menu || !menu->ready || menu->selected>=menu->count) return 1;
     z62_u32 page_address=Z62_NATIVE_MENU_CALL(0x10620ccfu,z62_u32,z62_u32,z62_u32)(2,Z62_NATIVE_MENU_ID);
-    z62_u32 setup=Z62_NATIVE_MENU_CALL(0x10620ccfu,z62_u32,z62_u32,z62_u32)(2,Z62_NATIVE_MENU_SETUP_ID);
-    if(*(const z62_u32 *)setup!=0x01ed0002u) return 1;
+    if(!page_address) return 1;
+    if(!parent) {
+        parent=Z62_NATIVE_MENU_CALL(0x10620ccfu,z62_u32,z62_u32,z62_u32)(2,Z62_NATIVE_MENU_SETUP_ID);
+        if(!parent || *(const z62_u32 *)parent!=0x01ed0002u) return 1;
+    }
+    /* Stock pages point page[1] at the shared menu container (kind 2, id 1); the left icon strip depends on it. */
+    z62_u32 container=Z62_NATIVE_MENU_CALL(0x10620ccfu,z62_u32,z62_u32,z62_u32)(2,1u);
+    if(!container || *(const z62_u32 *)container!=0x00010002u) return 1;
     volatile z62_u32 *page=(volatile z62_u32 *)page_address;
     z62_native_menu_active=menu;
-    page[1]=setup;
+    page[1]=container;
     page[4]=(z62_u32)menu->callbacks;
     page[10]=(z62_u32)menu->header;
     *(volatile unsigned short *)(page_address+0x16u)=0;
@@ -138,6 +144,11 @@ static z62_u32 z62_native_menu_show(struct z62_native_menu *menu)
     page[0]=2u;
     Z62_NATIVE_MENU_CALL(0x1063dd8bu,void,z62_u32,z62_u32)(2,Z62_NATIVE_MENU_ID);
     return 0;
+}
+
+static z62_u32 z62_native_menu_show(struct z62_native_menu *menu)
+{
+    return z62_native_menu_show_parent(menu,0u);
 }
 
 static void __attribute__((unused))

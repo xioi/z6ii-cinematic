@@ -28,8 +28,8 @@
 
 typedef z62_u32 u32;
 typedef u32 (*handler)(void *,u32,u32,u32);
-#define PRIMARY_SLOT ((volatile u32 *)0xc1d02098u)
-#define SECONDARY_SLOT ((volatile u32 *)0xc1d0da44u)
+#define PRIMARY_SLOT ((volatile u32 *)Z62_HOOK_DISPATCH_PRIMARY)
+#define SECONDARY_SLOT ((volatile u32 *)Z62_HOOK_DISPATCH_SECONDARY)
 #define PRIMARY_HANDLER 0x104dac73u
 #define SECONDARY_HANDLER 0x10447d3fu
 

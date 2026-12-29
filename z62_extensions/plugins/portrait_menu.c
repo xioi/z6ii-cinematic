@@ -4,7 +4,6 @@
 #endif
 #include "z62.h"
 #include "config.h"
-#define Z62_MENU_SLOT 255u /* Grid labels use slots 250 through 254. */
 #include "menu.h"
 #include "menu_locale.h"
 #if Z62_WITH_MODULE_CONFIG
@@ -50,6 +49,9 @@ static void wide_hud_update(z62_u32 preset,z62_u32 output_before);
 #ifndef Z62_PORTRAIT_TRACE
 #define Z62_PORTRAIT_TRACE 0
 #endif
+#if Z62_WITH_WAVEFORM
+static int waveform_touch_consume(const z62_u32 *event);
+#endif
 static z62_u32 portrait_draw(volatile z62_u32 *message,z62_u32 outputs,z62_u32 orientation);
 static z62_u32 portrait_ready(void);
 #if Z62_PORTRAIT_LIVE_PROBE_HOOK || Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK
@@ -83,12 +85,12 @@ static void focus_probe_draw(volatile z62_u32 *message,z62_u32 handled);
 #define PLAYBACK_TASK_STATE (0xc182814cu+0x6cu)
 #define SHOOTING_MODE 0xc253dab8u
 #define LIVE_APP 0xc1821b50u
-#define LIVE_UPDATE (LIVE_APP+0x1cu)
+#define LIVE_UPDATE Z62_HOOK_LIVE_UPDATE
 #define LIVE_UPDATE_STOCK 0x104e9845u
 #define I_MENU_APP 0xc1821a3cu
 #define I_MENU_STATE 0xc1821998u
 #define APP_SWITCH_STOCK 0x1053fc9fu
-#define I_MENU_UPDATE (I_MENU_APP+0x1cu)
+#define I_MENU_UPDATE Z62_HOOK_I_MENU_UPDATE
 #define I_MENU_UPDATE_STOCK 0x105c3785u
 #define I_MENU_EVENT 0x105c4c1du
 #define PICTURE_APP 0xc1823b5cu
@@ -97,19 +99,19 @@ static void focus_probe_draw(volatile z62_u32 *message,z62_u32 handled);
 #define PICTURE_KEY 0x105942b3u
 #define COLOR_KEY 0x105b856fu
 #define COLOR_DETAIL_KEY 0x1065c38du
-#define PICTURE_UPDATE (PICTURE_APP+0x1cu)
+#define PICTURE_UPDATE Z62_HOOK_PICTURE_UPDATE
 #define PICTURE_UPDATE_STOCK 0x1058f3d1u
-#define COLOR_UPDATE (COLOR_APP+0x1cu)
+#define COLOR_UPDATE Z62_HOOK_COLOR_UPDATE
 #define COLOR_UPDATE_STOCK 0x105b8679u
-#define COLOR_DETAIL_UPDATE (COLOR_DETAIL_APP+0x1cu)
+#define COLOR_DETAIL_UPDATE Z62_HOOK_COLOR_DETAIL_UPDATE
 #define COLOR_DETAIL_UPDATE_STOCK 0x1065c4e7u
 #define PICTURE_EVENT 0x1059445bu
 #define COLOR_EVENT 0x105b8617u
 #define COLOR_DETAIL_EVENT 0x1065c46bu
-#define TOUCH_SLOT 0xc181da2cu
+#define TOUCH_SLOT Z62_HOOK_TOUCH
 #define TOUCH_STOCK 0x1054036du
 #define NAV_MODE 0xc1824208u
-#define NAV_SLOT 0xc1824210u
+#define NAV_SLOT Z62_HOOK_NAV
 #define NAV_TABLE 0x123c5e24u
 #define NAV_MODES 18u
 #define NAV_COUNT 0xc20325c8u
@@ -1466,6 +1468,19 @@ static void portrait_touch(const u32 *event)
 {
     void (*stock)(const u32 *)=CALL(TOUCH_STOCK,void,const u32 *);
     enum page page=current_page();
+#if Z62_WITH_WAVEFORM
+    if(page==LIVE && event && waveform_touch_consume(event)) {
+        union { u32 words[TOUCH_BYTES/4]; short points[TOUCH_BYTES/2]; } local;
+        for (u32 i=0;i<TOUCH_BYTES/4;++i) local.words[i]=event[i];
+        static const unsigned char offsets[]={0x12,0x1a,0x28,0x2c,0x30,0x34};
+        for (u32 i=0;i<sizeof(offsets)/sizeof(offsets[0]);++i) {
+            short *point=local.points+offsets[i]/2;
+            point[0]=point[1]=-4;
+        }
+        stock(local.words);
+        return;
+    }
+#endif
 #if Z62_PORTRAIT_POPUP_DIAG
     if (event && page==LIVE && ((const unsigned char *)event)[9] &&
         (!Z62_PORTRAIT_VIDEO_UI_DIAG || WORD(SHOOTING_MODE)==1)) {
@@ -1893,7 +1908,7 @@ static u32 portrait_ready(void)
 enum {
     /* Kind 2 slot zero is empty on C 1.70. */
     ROTATION_PAGE_ID=0, ROTATION_PAGE_WORDS=11, ROTATION_EVENTS=16,
-    ROTATION_ENABLE_ID=0x2fe0u, ROTATION_TITLE_ID=0x0a25u,
+    ROTATION_ENABLE_ID=Z62_ROW_ID_ROTATION_ENABLE, ROTATION_TITLE_ID=0x0a25u,
     ROTATION_TITLE_WIDGET=2
 };
 #define ROTATION_PAGE 0xc2b9722cu
@@ -1924,7 +1939,7 @@ static void rotation_page_init(const u32 *page)
             if (rotation_menu.title[0])
                 CALL(0x1063941du,void,u32,u32,u32)(title,rotation_menu.title[0],1);
             else {
-                u32 slot=Z62_MENU_SLOT;
+                u32 slot=Z62_TEXT_SLOT_ROTATION_TITLE;
                 CALL(0x1063941du,void,u32,u32,u32)(title,slot,2);
             }
         }

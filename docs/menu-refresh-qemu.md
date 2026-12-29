@@ -81,3 +81,7 @@ QEMU 主核核实页表基址数组 `0xC201BDD8`，其 kind 2 基址为 `0xC2B97
 ## 下一步
 
 先解决自定义原生标题注册，再对完整 RAW 引擎的初始化超时做独立定位，并完成原厂 MENU 往返对照。只有这些完成后，才可把完整 RAW 候选描述为 QEMU 菜单回归通过。
+
+## 左侧纵向图标栏修复（2026-12-25）
+
+QEMU 页表内存对照确认：原厂二级页（如 `Image review`，page id `0x1F`）的 `page[1]` 指向共享菜单容器 `(kind=2,id=1)`（page 数组基址 `0xC2B9722C` 后偏移 44 字节，首字 `0x00010002`），不是父页指针。`z62_native_menu_show_parent()` 改为写入该容器后，自定义二级页左侧纵向图标栏恢复；返回仍由导航栈与事件 `dest=0x436` 完成。另将 `native_menu.h` 的 `0x1200` 动态标签判定限制在 `Z62_MENU_SLOT..Z62_MENU_SLOT+Z62_MENU_ROWS-1`（255–297），避免绝对原生文本 ID（如 `0x35D/0x35E`）被误作动态槽而显示空白；保留 `header[0]=stock_header[0]`（`0x100A`）以匹配原厂面板底色。QEMU 证据目录：`out/menusdk_old_qemu`（旧实现无左栏无文字）、`out/menusdk_varA_qemu`（仅文本修正，有文字但无左栏）、`out/menusdk_exp_qemu`（两者修复，左栏与文字恢复并可选 On 返回显示 ON）、`out/wave_fix_qemu`（`--waveform` 构建，照片拍摄菜单 `Histogram display` 子页显示 `HIST/WAVE/RGB`，左栏保留，选 WAVE 返回行值为 WAVE）。细节与构建哈希见[研究笔记](research-notes.md)对应条目；真机待验证。

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from module import build as build_native
+import feature_table
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'plugins/extensions.c'
@@ -165,6 +166,9 @@ def main():
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
     args = parser.parse_args()
+    errors = feature_table.validate_configuration(vars(args))
+    if errors:
+        parser.error('; '.join(errors))
     if args.battery_percent:
         if args.no_module_config or args.raw_menu_test or args.menu_page_diag or args.focus_probe:
             parser.error('--battery-percent requires the normal module configuration')
@@ -204,6 +208,8 @@ def main():
     if not (args.portrait or args.evf or args.movie or args.video_rotation or args.waveform or args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.write_zrv_bench_video or args.write_zrv_bench_direct or args.focus_probe or args.raw12_video or args.raw12_standby_probe or args.raw_menu_test or args.grid or args.menu_page_diag or args.menu_snapshot_diag or args.menu_sdk_test or not args.no_module_config):
         parser.error('select at least one feature')
     source = SOURCE
+    feature_table.validate_resources()
+    feature_table.write_resource_header()
     module_config_enabled = not args.no_module_config
     loaded_indicator_enabled = not args.no_loaded_indicator and module_config_enabled
     if (args.nef_dump+args.write_bench+args.write_latency_bench+args.write_zrv_bench+args.raw12_video+args.menu_page_diag+args.menu_snapshot_diag)>1:

@@ -69,6 +69,8 @@ llvm-nm --version
 
 ### 功能参数
 
+功能依赖/冲突由 `z62_extensions/tools/feature_table.py` 中的声明式 `FEATURES` 表校验；菜单文本槽位、row id、配置键、hook 点和文本项也由同一文件的资源表统一分配，并生成 `z62_extensions/sdk/resource_ids.h`。修改资源表后运行 `python3 z62_extensions/tools/feature_table.py --write`（`build.py` 也会自动同步并校验 `--check` 等价内容）。新增功能参数时必须同时加入 `FEATURES` 表，`tests/test_feature_table.py` 会检查所有 CLI 参数和资源 ID 是否覆盖、唯一且与生成头文件一致。
+
 | 参数 | 功能 | 依赖 |
 | --- | --- | --- |
 | `--portrait` | LCD 拍摄信息、触控和已适配菜单的竖屏路径 | 无 |

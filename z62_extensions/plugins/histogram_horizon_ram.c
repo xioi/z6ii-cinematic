@@ -12,7 +12,7 @@ typedef unsigned char u8;
 #define CALL(a, result, ...) ((result (*)(__VA_ARGS__))(a))
 #endif
 
-#define GUI_UPDATE_SLOT 0xc1821b6cu
+#define GUI_UPDATE_SLOT Z62_HOOK_LIVE_UPDATE
 #define GUI_UPDATE 0x104e9845u
 #ifndef DISPLAY_SNAPSHOT
 #define DISPLAY_SNAPSHOT 0xc202bf40u

@@ -3,7 +3,7 @@
 #define Z62_MOVIE_SINK_H
 #include "raw12_config.h"
 
-#define MS_CALLBACKS 0xc1f2d598u
+#define MS_CALLBACKS Z62_HOOK_MOVIE_SINK
 #define MS_OPEN_RETURN 0x1053995eu
 #define MS_SINK_HANDLE 0x5a360001u
 #define MS_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))

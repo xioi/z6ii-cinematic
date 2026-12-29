@@ -34,8 +34,8 @@ static void menu_sdk_test_worker(void *ignored)
         if(!menu_sdk_test_installed) {
             const struct z62_menu_row row={"SDK menu test",menu_sdk_test_open,0xd1u,0u};
             const struct z62_native_menu_item items[2]={
-                {0x35du,0x2f60u,menu_sdk_test_on,0u},
-                {0x35eu,0x2f61u,menu_sdk_test_off,0u}
+                {0x35du,Z62_ROW_ID_TEST_ON,menu_sdk_test_on,0u},
+                {0x35eu,Z62_ROW_ID_TEST_OFF,menu_sdk_test_off,0u}
             };
             if(!z62_native_menu_prepare(&menu_sdk_test_page,0,items,2) &&
                !z62_menu_install_rows(&menu_sdk_test_root,&row,1))
