@@ -10,7 +10,6 @@ Z7II-style Z62 ZRV v13 layout:
     [15] effective bits (0 means 12), [22..27] optional ZWB1 initial gains,
     [28..33] optional ZEI1 exposure index (magic, version, EI, base ISO,
              exposure offset in 1/3 stops, preview gain in Q12)
-    [34..41] optional ZTC1 timecode (magic, version, flags, packed BCD timecode)
   per frame, 64-byte packet header (16 LE u32) then payload:
     [0] magic 0x3152465a 'ZFR1'  [1] 64  [2] payload_bytes  [3] ordinal
     [4] address  [5] start_tick  [6] copy_ms  [7] tail_token
@@ -92,7 +91,7 @@ def pack_values(kind, values):
 
 def write_dng(path, raw, force=False, profile=None, black_level=None, white_level=None,
               source_bits=12, as_shot_neutral=None, baseline_exposure=None,
-              frame_rate=None, timecode=None):
+              frame_rate=None):
     if path.exists() and not force:
         raise FileExistsError(f'{path} exists; use --force to replace it')
     height, width = raw.shape
@@ -144,8 +143,6 @@ def write_dng(path, raw, force=False, profile=None, black_level=None, white_leve
                 or numerator <= 0 or denominator <= 0:
             raise ValueError('FrameRate must be a positive rational')
         entries.append((51044, 10, 1, [(numerator, denominator)]))
-    if timecode is not None:
-        entries.append((51043, 1, 8, timecode_dng_bytes(timecode)))
     entries.sort(key=lambda entry: entry[0])
     prepared = []
     external = bytearray()
@@ -203,10 +200,6 @@ EI_GROUPS = {
     800: (800, 1000, 1250, 1600, 2000, 2500, 3200),
 }
 EI_GAINS_Q12 = (4096, 5161, 6502, 8192, 10321, 13004, 16384)
-TC_HEADER_WORD = 34
-TC_MAGIC = 0x3143545A
-TC_VERSION = 1
-TC_FLAG_DROP_FRAME = 1
 
 
 def wb_neutral(gains, profile=None):
@@ -251,87 +244,6 @@ def read_exposure_index(data):
             'exposure_offset_ev': offset_thirds / 3.0, 'preview_gain_q12': gain}
 
 
-def timecode_rate(fps_numerator, fps_denominator):
-    denominator = max(fps_denominator, 1)
-    nominal = max((fps_numerator + denominator // 2) // denominator, 1)
-    drop = denominator == 1001 and fps_numerator in (30000, 60000)
-    return nominal, drop
-
-
-def timecode_from_bcd(byte):
-    high, low = byte >> 4, byte & 0x0F
-    if high > 9 or low > 9:
-        raise ValueError('Invalid ZTC1 timecode metadata')
-    return high * 10 + low
-
-
-def timecode_text(tc):
-    return f"{tc['hours']:02d}:{tc['minutes']:02d}:{tc['seconds']:02d}:{tc['frames']:02d}"
-
-
-def read_timecode(data, fps_numerator, fps_denominator):
-    if len(data) < (TC_HEADER_WORD + 8) * 4:
-        return None
-    record = struct.unpack_from('<8I', data, TC_HEADER_WORD * 4)
-    if record[0] == 0 and any(record[1:]):
-        raise ValueError('Invalid ZTC1 timecode metadata')
-    if record[0] == 0:
-        return None
-    magic, version, flags, packed = record[:4]
-    if magic != TC_MAGIC or version != TC_VERSION or flags & ~TC_FLAG_DROP_FRAME or any(record[4:]):
-        raise ValueError('Invalid ZTC1 timecode metadata')
-    drop_frame = bool(flags & TC_FLAG_DROP_FRAME)
-    nominal, drop_supported = timecode_rate(fps_numerator, fps_denominator)
-    if drop_frame and not drop_supported:
-        raise ValueError('Invalid ZTC1 timecode metadata')
-    frames = timecode_from_bcd(packed & 0xFF)
-    seconds = timecode_from_bcd((packed >> 8) & 0xFF)
-    minutes = timecode_from_bcd((packed >> 16) & 0xFF)
-    hours = timecode_from_bcd((packed >> 24) & 0xFF)
-    if hours >= 24 or minutes >= 60 or seconds >= 60 or frames >= nominal:
-        raise ValueError('Invalid ZTC1 timecode metadata')
-    tc = {'hours': hours, 'minutes': minutes, 'seconds': seconds, 'frames': frames,
-          'drop_frame': drop_frame}
-    tc['text'] = timecode_text(tc)
-    return tc
-
-
-def timecode_at(start, ordinal, fps_numerator, fps_denominator):
-    nominal, drop_supported = timecode_rate(fps_numerator, fps_denominator)
-    delta = max(ordinal - 1, 0)
-    if start['drop_frame'] and drop_supported:
-        drop = nominal // 15
-        total_minutes = start['hours'] * 60 + start['minutes']
-        start_frame = ((start['hours'] * 3600 + start['minutes'] * 60 + start['seconds'])
-                       * nominal + start['frames']
-                       - drop * (total_minutes - total_minutes // 10))
-        n = max(start_frame + delta, 0)
-        frames_per_10_minutes = nominal * 600 - drop * 9
-        frames_per_minute = nominal * 60 - drop
-        ten_minute_blocks, remainder = divmod(n, frames_per_10_minutes)
-        f = n + drop * 9 * ten_minute_blocks + drop * max(remainder - drop, 0) // frames_per_minute
-        tc = {'hours': (f // (nominal * 3600)) % 24,
-              'minutes': (f // (nominal * 60)) % 60,
-              'seconds': (f // nominal) % 60,
-              'frames': f % nominal, 'drop_frame': True}
-    else:
-        total = ((start['hours'] * 3600 + start['minutes'] * 60 + start['seconds'])
-                 * nominal + start['frames'] + delta)
-        tc = {'hours': (total // (nominal * 3600)) % 24,
-              'minutes': (total // (nominal * 60)) % 60,
-              'seconds': (total // nominal) % 60,
-              'frames': total % nominal, 'drop_frame': False}
-    tc['text'] = timecode_text(tc)
-    return tc
-
-
-def timecode_dng_bytes(tc):
-    def bcd(value):
-        return ((value // 10) << 4) | (value % 10)
-    return bytes((bcd(tc['frames']) | (0x40 if tc['drop_frame'] else 0),
-                  bcd(tc['seconds']), bcd(tc['minutes']), bcd(tc['hours']), 0, 0, 0, 0))
-
-
 def read_wb(record):
     magic, version, r, gr, gb, b = record
     gains = (r, gr, gb, b)
@@ -354,7 +266,6 @@ def stream_frames(data, summary, audio=None):
     fps_num, fps_den = struct.unpack_from('<2I', data, 32)
     if not fps_num or not fps_den:
         raise ValueError('Invalid v13 frame rate')
-    summary['timecode'] = read_timecode(data, fps_num, fps_den)
 
     def samples_at(frame):
         return frame * 48000 * fps_den // fps_num
@@ -548,7 +459,6 @@ def main():
     width, height, crop_x, crop_y = header[11:15]
     effective_bits = zrv_effective_bits(header)
     exposure_index = read_exposure_index(data)
-    start_timecode = read_timecode(data, fps_num, frame_step)
     if code_bits != 12 or effective_bits not in (10, 12) or width % 2 or height % 2:
         raise ValueError('Unsupported ZRV geometry or effective bit depth')
 
@@ -583,10 +493,8 @@ def main():
         neutral = wb_neutral(gains, profile) if gains is not None else None
         baseline = ((exposure_index['offset_thirds'], 3)
                     if exposure_index is not None else None)
-        frame_timecode = (timecode_at(start_timecode, ordinal, fps_num, frame_step)
-                          if start_timecode is not None else None)
         write_dng(path, raw, args.force, profile, black_level, white_level, effective_bits, neutral,
-                  baseline, frame_rate=(fps_num, frame_step), timecode=frame_timecode)
+                  baseline, frame_rate=(fps_num, frame_step))
         outputs.append(path)
         ordinals.append(ordinal)
         if args.limit and len(outputs) >= args.limit:
@@ -607,7 +515,6 @@ def main():
                             if stream_summary.get('white_balance_initial') else
                             profile.get('as_shot_neutral') if profile else None),
         'exposure_index': exposure_index,
-        'timecode': start_timecode,
         'outputs': [str(p) for p in outputs],
         'output_sha256': [hashlib.sha256(p.read_bytes()).hexdigest() for p in outputs],
     }

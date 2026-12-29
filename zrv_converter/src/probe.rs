@@ -1,4 +1,4 @@
-use crate::{exposure_index_summary, timecode_summary, Error, ExposureIndex, Frame, StreamSummary, Timecode};
+use crate::{exposure_index_summary, Error, ExposureIndex, Frame, StreamSummary};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -11,7 +11,6 @@ pub struct ProbeReport {
     pub input: String,
     pub stream: StreamSummary,
     pub exposure_index: Option<ExposureIndex>,
-    pub timecode: Option<Timecode>,
     pub probe: FrameProbe,
 }
 
@@ -22,7 +21,7 @@ impl ProbeReport {
             "分析完成: 时间轴 {} 帧，有效 {} 帧\n\
              丢帧 {} / {}（{:.2}%）\n\
              不同 RAW 数据 {} 份，重复 {} 帧（相邻重复 {} 帧）\n\
-             重复数据不等同于已确认丢帧。\n{}\n{}",
+             重复数据不等同于已确认丢帧。\n{}",
             probe.records,
             probe.valid_frames,
             probe.missing_frames,
@@ -32,7 +31,6 @@ impl ProbeReport {
             probe.repeated_frames,
             probe.contiguous_repeated_frames,
             exposure_index_summary(self.exposure_index.as_ref()),
-            timecode_summary(self.timecode.as_ref()),
         )
     }
 }

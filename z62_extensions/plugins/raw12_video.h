@@ -6,7 +6,6 @@
 #include "raw12_config.h"
 #include "raw10.h"
 #include "raw12_white_balance.h"
-#include "timecode.h"
 #ifndef Z62_RAW12_VIDEO_WRITE_BENCH
 #define Z62_RAW12_VIDEO_WRITE_BENCH 0
 #endif
@@ -1068,8 +1067,6 @@ static z62_u32 rv_write_header(void)
     if(rv_wb_initial_valid)
         z62_white_balance_write(header+Z62_WHITE_BALANCE_HEADER_WORD,&rv_wb_initial);
     z62_ei_header_record(header+Z62_EI_HEADER_WORD);
-    z62_timecode_header_record(header+Z62_TIMECODE_HEADER_WORD,
-                               header[8],header[9]);
 #endif
     return raw12_export_write(rv_file,header,header_bytes);
 }

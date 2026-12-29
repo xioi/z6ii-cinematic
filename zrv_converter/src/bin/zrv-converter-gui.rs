@@ -9,8 +9,8 @@ use std::{
 };
 use zrv_converter::{
     convert_file, exposure_index_summary, preview_first_frame, probe_file,
-    read_header_exposure_index, read_header_info, read_header_timecode, timecode_summary,
-    ColorProfile, ConvertOptions, DroppedFrameMode, ZrvPreview,
+    read_header_exposure_index, read_header_info, ColorProfile, ConvertOptions, DroppedFrameMode,
+    ZrvPreview,
 };
 
 enum GuiMessage {
@@ -47,7 +47,6 @@ struct App {
     limit: String,
     status: String,
     ei_summary: String,
-    tc_summary: String,
     resolution: String,
     frame_rate: String,
     preview_status: String,
@@ -69,7 +68,6 @@ impl Default for App {
             limit: String::new(),
             status: "请选择 ZRV 文件".into(),
             ei_summary: "曝光指数: 未记录".into(),
-            tc_summary: "时间码: 未记录".into(),
             resolution: "—".into(),
             frame_rate: "—".into(),
             preview_status: "选择文件后显示首帧预览".into(),
@@ -159,13 +157,6 @@ impl eframe::App for App {
                         },
                         None => "曝光指数: 未记录".into(),
                     };
-                    self.tc_summary = match &self.input {
-                        Some(path) => match read_header_timecode(path) {
-                            Ok(value) => timecode_summary(value.as_ref()),
-                            Err(error) => format!("时间码解析失败: {error}"),
-                        },
-                        None => "时间码: 未记录".into(),
-                    };
                     if let Some(path) = &self.input {
                         match read_header_info(path) {
                             Ok(info) => {
@@ -206,10 +197,6 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.label("EI 指数");
                 ui.label(&self.ei_summary);
-            });
-            ui.horizontal(|ui| {
-                ui.label("时间码");
-                ui.label(&self.tc_summary);
             });
             ui.group(|ui| {
                 ui.set_max_width(380.0);
