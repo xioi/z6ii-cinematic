@@ -2632,3 +2632,16 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 普通构建继续由 `info_page.h` 安装 8 项独立扩展文本（INFO 7 项和 `Z62_NATIVE_TEXT_HIST_RAW_LOG=0x9ec`）；本地化构建由共享词表提供 `RAW_LOG`，视频波形页使用 `Z62_LABEL_RAW_LOG`，不重复安装独立扩展表。
 - `Focal length` 根行及 Off/On 子页已接入 `module_config_localize()`，`menu_locale` 的 `requires_any` 包含 `focal_length`。文本表未就绪时保留 ASCII 回退，视频波形子页只准备前 4 项并夹紧当前选择，避免 RAW LOG 扩展 ID 越界。
 - 源仓库已通过 8 组三语二进制词表检查，并在 QEMU 中国大陆区域/简体中文下验证设定根行和画幅辅助线子页。繁体、语言切换、INFO 页、焦距与 RAW LOG 的新增显示及真机持久化仍需在本仓库回归。
+
+
+### 回移植本地验证（2026-12-29）
+
+集成分支 `sync/z63c-master` 从原工作区快照 `4653773` 依次应用目录迁移、插件清单、配置/功能表中心化、EI、焦距、波形/录像稳定性和三语菜单。未引入通用 Master/Slave inline-hook 服务、PTP 推送、ZRV v14 或 RAW 默认行为变更。`waveform_monitor.c`、`info_page.h`、`menu_labels.def`、`focal_length.c`、`raw12_hook_only.h` 与 `z63c-dev` 最终版本逐字节一致；`module_config.h` 额外把 `info_page.h` 限制为 `Z62_WITH_MODULE_CONFIG=1` 时包含，以通过独立 `--waveform --no-module-config` 构建。
+
+- `feature_table.py --check`、`py_compile`、38 项 Python 单元测试和 `git diff --check` 通过。
+- `tests/check_menu_locale.py` 的 8 组实际 ARM 构建与三语文本块检查通过，额外 release+locale 文件复核通过。
+- release：`artifacts/sync-z63c/final-release/Z62APP.BIN`，94,972 B，SHA-256 `89457fce83d56155dcf784800ae9f1b6718745a76cd5954f4f9334b9ea1200ca`。
+- nightly（含焦距）：`artifacts/sync-z63c/final-nightly/Z62APP.BIN`，125,696 B，SHA-256 `310a4259dc50326e4d56f5c103ab58716b14f0f56bc8fc4bf9d8d5a9766187c5`。
+- release+locale：`artifacts/sync-z63c/final-release-locale/Z62APP.BIN`，100,156 B，SHA-256 `3c2063dd085ccd49689ab6730d685f773b658d8d29055ee5fd25cbac501a90c5`。
+- 独立波形无配置菜单：`artifacts/sync-z63c/wave-nocfg/Z62APP.BIN`，10,048 B，SHA-256 `74f25325702ac7de0517495a73d2246395cf7ad849308be66c5bb2635b3f3d3b`。
+- `tests/test_focal_length.c` 在 macOS 上因测试要求固定高地址 `mmap` 无法执行；使用 `MAP_FIXED` 兼容宏后仍在映射断言处失败，未把它计为通过。ARM 焦距构建已通过，Linux 主机测试和真机菜单/波形/录像回归仍待做。
