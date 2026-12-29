@@ -2645,3 +2645,8 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - release+locale：`artifacts/sync-z63c/final-release-locale/Z62APP.BIN`，100,156 B，SHA-256 `3c2063dd085ccd49689ab6730d685f773b658d8d29055ee5fd25cbac501a90c5`。
 - 独立波形无配置菜单：`artifacts/sync-z63c/wave-nocfg/Z62APP.BIN`，10,048 B，SHA-256 `74f25325702ac7de0517495a73d2246395cf7ad849308be66c5bb2635b3f3d3b`。
 - `tests/test_focal_length.c` 在 macOS 上因测试要求固定高地址 `mmap` 无法执行；使用 `MAP_FIXED` 兼容宏后仍在映射断言处失败，未把它计为通过。ARM 焦距构建已通过，Linux 主机测试和真机菜单/波形/录像回归仍待做。
+
+
+### 用户真机验收反馈（2026-12-29）
+
+用户使用 `final-nightly-locale/Z62APP.BIN`（SHA-256 `2b8aa0f7d2c4b39a5710dbd1be0bbe1c9d3d37f2651f6cc927c5b10720b94329`）完成实际拍摄回归：在 RAW LOG 波形、OpenGate 30p 和 1080p30 下分别录制约 2–3 分钟，开启 EI，并快速大幅转动拨轮在照片/录像模式间切换；同时检查三语菜单。用户反馈这些功能均正常，模式切换与 EI 未出现卡顿或录像中断，三语显示效果良好。本轮按此结果收尾，不再要求用户执行完整组合测试矩阵。该反馈覆盖上述模式和时长，不外推为 4K RAW、其他 OpenGate 帧率、EVF 或更长录像的验证结论。
