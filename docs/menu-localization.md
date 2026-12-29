@@ -2,7 +2,7 @@
 
 # 统一菜单本地化
 
-Z6II C 1.70 实验功能，默认关闭，编译时添加 `--menu-locale`。模块启动时把模块自有菜单行从动态 ASCII 标签切换为原厂文本表 ID，简体中文和繁体中文使用词表译文，其他语言回退英文。没有额外的语言开关，跟随机身设定菜单的语言。若运行期文本表根地址或所需字体表不匹配，保留原有英文 ASCII 菜单。
+Z6II C 1.70 实验功能，`release` profile 默认启用；其它构建需显式添加 `--menu-locale`。模块启动时把模块自有菜单行从动态 ASCII 标签切换为原厂文本表 ID，简体中文和繁体中文使用词表译文，其他语言回退英文。没有额外的语言开关，跟随机身设定菜单的语言。若运行期文本表根地址或所需字体表不匹配，保留原有英文 ASCII 菜单。
 
 ## 行为与范围
 
@@ -55,7 +55,7 @@ python3 tests/check_menu_locale.py artifacts/locale/full/Z62APP.BIN
 
 # Menu localization
 
-Experimental Z6II C 1.70 feature, disabled by default; add `--menu-locale` to the build. At boot the module switches its own setup-menu rows from dynamic ASCII labels to native text-table IDs. Simplified and Traditional Chinese use the catalog translations; other languages fall back to English. There is no separate language switch; labels follow the camera language. When the runtime text-table roots or the required font tables do not match, the English ASCII menus stay in place.
+Experimental Z6II C 1.70 feature, enabled by default in the `release` profile; add `--menu-locale` explicitly for other builds. At boot the module switches its own setup-menu rows from dynamic ASCII labels to native text-table IDs. Simplified and Traditional Chinese use the catalog translations; other languages fall back to English. There is no separate language switch; labels follow the camera language. When the runtime text-table roots or the required font tables do not match, the English ASCII menus stay in place.
 
 ## Behavior and scope
 

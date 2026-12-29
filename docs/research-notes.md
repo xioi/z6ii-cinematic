@@ -2651,3 +2651,8 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 ### OpenGate 纳入 release profile（2026-12-29）
 
 `PROFILES['release']` 新增 `opengate` 与 `opengate_mov`，profile 测试同步改为要求两项启用，构建文档更新为 release 包含 OpenGate、默认不含焦距。37 项 Python 单元测试、生成头检查、py_compile、release 与 release+locale 实际构建及三语文本检查均通过。release 产物 `artifacts/release-opengate/release/Z62APP.BIN` 为 120,696 B，SHA-256 `e0a954fbc7c24fdb635838755caae7fcd30a750b26d229b318db317bbe41523c`；release+locale 产物 `artifacts/release-opengate/release-locale/Z62APP.BIN` 为 125,944 B，SHA-256 `644520247b45b98c75e633a670c8b3d4d5a3c7a1579ff6f60bd4f7182927d7cf`。两份 manifest 均确认 `opengate=true`、`opengate_mov=true`。本次只调整模块 profile，未修改 ZRV 转换器源码。
+
+
+### 焦距与三语纳入 release profile（2026-12-29）
+
+`PROFILES['release']` 继续加入 `focal_length` 和 `menu_locale`，因此默认 release 现在同时包含 OpenGate、OpenGate MOV、焦距显示和三语菜单。profile 测试与构建/本地化文档已同步。37 项 Python 单元测试、生成头检查、py_compile、实际 release 构建及三语文本块检查通过。产物 `artifacts/release-complete/Z62APP.BIN` 为 130,496 B，SHA-256 `91ab3550fc1225a2415fa493998e22176649b3e0e68564c6f2be1894cc606faf`，manifest 中 `opengate`、`opengate_mov`、`focal_length`、`menu_locale` 全部为 true。

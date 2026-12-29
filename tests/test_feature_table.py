@@ -124,13 +124,15 @@ class FeatureTableTests(unittest.TestCase):
         self.assertIn('opengate_mov', nightly)
         self.assertIn('opengate', release)
         self.assertIn('opengate_mov', release)
+        self.assertIn('focal_length', release)
+        self.assertIn('menu_locale', release)
         self.assertTrue(feature_table.FEATURE_BY_KEY['opengate'].experimental)
         self.assertTrue(feature_table.FEATURE_BY_KEY['opengate_mov'].experimental)
         self.assertTrue(feature_table.validate_configuration({'profile': 'unknown'}))
 
     def test_focal_length_profiles_and_constraints(self):
         self.assertIn('focal_length', feature_table.resolve_features({'profile': 'nightly'}))
-        self.assertNotIn('focal_length', feature_table.resolve_features({'profile': 'release'}))
+        self.assertIn('focal_length', feature_table.resolve_features({'profile': 'release'}))
         flags = {'focal_length': True}
         self.assertFalse(feature_table.validate_configuration(flags))
         self.assertTrue({'portrait', 'portrait_live_invalidate_probe_hook'}

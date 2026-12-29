@@ -74,7 +74,7 @@ llvm-nm --version
 | Profile | 定位 | 当前内容 |
 | --- | --- | --- |
 | `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2、`opengate`/`opengate_mov`、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
-| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 `opengate` 和 `opengate_mov`，默认不含 `focal_length` |
+| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 `opengate`、`opengate_mov`、`focal_length` 和 `menu_locale` |
 
 构建 profile：
 
@@ -99,7 +99,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--evf` | 实验性 EVF 竖屏拍摄信息 | 自动启用 `--portrait` |
 | `--focal-length` | [焦距显示](focal-length.md)，使用原厂焦距文字位置 | Nightly 包含，机内默认关闭。自动启用竖拍取景刷新回调，需要配置菜单，不能与 `--focus-probe` 同用 |
 | `--battery-percent` | 后屏[电量百分比](battery-percent.md)，跟随原厂电池图层显隐 | 自动启用竖屏刷新回调，需保留模块配置菜单。Battery percent 默认 Off |
-| `--menu-locale` | [统一菜单本地化](menu-localization.md)：模块自有菜单行改用原厂文本表 ID，简体/繁体用词表译文，其余语言回退英文；预留 8 行动态文本 | 需配合 `--grid`、`--battery-percent`、`--focal-length`、`--waveform`、`--raw12-video`、`--raw-menu-test` 之一；实验性，未进 `nightly`/`release` profile，尚未真机验证 |
+| `--menu-locale` | [统一菜单本地化](menu-localization.md)：模块自有菜单行改用原厂文本表 ID，简体/繁体用词表译文，其余语言回退英文；预留 8 行动态文本 | 需配合 `--grid`、`--battery-percent`、`--focal-length`、`--waveform`、`--raw12-video`、`--raw-menu-test` 之一；实验性，已加入 `release` profile |
 | `--waveform` | 照片和视频模式的 LCD [实时亮度波形图](waveform.md)；照片和视频模式另含[画幅辅助线](framing-guide.md)（1:1、4:3、2:1、2.35:1、3:1） | 保留默认配置菜单，以便切换 HIST / WAVE 与 Framing guide |
 | `--grid` | 把原生[取景网格](grid-guide.md)页改写为样式选择器（Off/4x4/3x3/Golden ratio，`--grid-2x2` 追加 2×2 行）并在实时取景叠加网格线 | 无，可独立构建；QEMU 不合成叠加层；真机验证已通过（2026-12-22，见[研究笔记](research-notes.md)） |
 | `--movie` | 实验性普通录像时长扩展 | 无，可独立构建 |

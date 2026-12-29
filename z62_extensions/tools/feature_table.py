@@ -246,7 +246,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
         'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
     ),
     'release': (
-        'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',
+        'portrait', 'movie', 'video_rotation', 'battery_percent', 'focal_length', 'menu_locale', 'waveform', 'grid',
         'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
         'raw12_video_direct_write', 'raw12_video_advance2',
         'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
