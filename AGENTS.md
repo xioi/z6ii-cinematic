@@ -86,7 +86,8 @@ Rust 转换器可在 `zrv_converter` 目录运行 `cargo run --release --bin zrv
 ## 文档撰写指南
 
 - **README.md 与 README.en.md**：`README.md` 由用户维护，未经明确要求不要改动正文；仅允许在用户授权时修改功能表中的使用文档链接。`README.en.md` 必须忠实翻译当前 `README.md`（结构、功能表、安装步骤、命令与风险提示保持一致），不增删用户未写的承诺；README.md 更新后同步重译。
-- **每个功能一个独立文档**：放在 `docs/<feature>.md`（当前：`portrait-ui.md`、`recording-duration.md`、`video-orientation.md`、`raw-video.md`、`opengate.md`、`waveform.md`、`exposure-index.md`、`framing-guide.md`）。不要把多个功能合并回单篇大文档；`docs/module-usage.md` 已不再使用。
+- **SDK 文档**：`z62_extensions/sdk/README.md` 统一说明 SDK 文件用途、资源 ID 规则和构建验证；新增/删除 SDK 文件或资源类别时同步更新。
+- **每个功能一个独立文档**：放在 `docs/<feature>.md`，不要把多个功能合并回单篇大文档；功能文档位于 `docs/portrait-ui.md`、`docs/recording-duration.md`、`docs/video-orientation.md`、`docs/raw-video.md`、`docs/opengate.md`、`docs/waveform.md`、`docs/exposure-index.md`、`docs/framing-guide.md`、`docs/battery-percent.md`、`docs/grid-guide.md`、`docs/focal-length.md`、`docs/menu-localization.md`。
 - **中英文放在同一文件**：中文在前，英文放在同一文件下方并以 `# English` 标题分隔；文件顶部使用 `**中文** | [English](#english) | [返回首页](../README.md)`，英文部分顶部使用 `[中文](#<中文标题锚点>) | **English** | [Back to home](../README.en.md)`。不再创建单独的 `.en.md` 文件。
 - **功能文档基本结构**：功能说明/行为、适用条件与范围、菜单路径与使用步骤、参数或行为细节、已知限制、排查、对应构建参数与相关文档链接。只写当前代码和发布包实际支持的行为；未真机验证或实验性内容必须明确标注，不得把推测写成已确认结论。
 - **链接与锚点**：README 功能表的每个链接必须指向实际存在且可解析的文件/锚点；修改文档文件名或标题时同步更新链接，避免破坏用户已有链接；新增或删除功能时同步更新 README 功能表（正文需授权）、独立文档、README.en.md 翻译以及索引/交叉链接。

@@ -18,10 +18,12 @@
 | `menu.h` | 设定菜单根行注入、动态文本标签、widget 值更新、`z62_menu_prepare_rows()` / `z62_menu_publish_rows()` | 新增设定根行要同步更新 `Z62_MENU_EXTRA_ROWS` |
 | `native_menu.h` | 原生二级菜单页构造、行事件复制、返回回调绑定和页面显示 | 行文本 ID、row id、目标页面 ID 必须来自资源表 |
 | `custom_menu.h` | 自定义菜单页面状态机与动作回调接口 | 页面项必须提供唯一的 child 或 action |
-| `menu_locale.h` | 原厂菜单本地化文本 ID 和扩展文本枚举 | 新增功能文本优先使用资源表分配的动态槽位 |
+| `menu_locale.h` | 旧的原厂菜单本地化文本 ID 和扩展文本枚举（根地址与当前 C1.70 不匹配，旧路径回退 ASCII） | 新增功能文本优先使用资源表分配的动态槽位或 `menu_labels.def` 词表 |
 | `menu_golden_font.h` | 菜单字体、字形组合与自定义 locale 文本绘制支持 | 修改字形数据结构前核对 QEMU/真机字体渲染 |
 | `menu_battery_glyphs.h` | 菜单电池百分比标签的 CJK 字形子集 | 由 `tools/make_horizon_glyphs.py --battery` 生成，不手改字形数据 |
 | `menu_region_glyphs.h` | 地区标签缺失的 CJK 字形轮廓 | 由 `tools/make_horizon_glyphs.py` 生成，不手改字形数据 |
+| `menu_labels.def` | 统一菜单词表：编号、键、英文/简体/繁体三组 UTF-16 文本，按功能条件编译 | 由 `tests/test_menu_locale.py` 检查编号、唯一性、长度和相邻选项顺序；新增菜单文本先在此登记 |
+| `feature_labels.h` | 本地化文本表安装（`z62_labels_install()`）、行本地化 `z62_localize_row()` 和 8 行动态文本预留 API | 仅在 `Z62_WITH_MENU_LOCALE` 下编译；入口在 `../plugins/menu_locale.c`；改动后核对文本表与字体根地址 |
 | `code_copy.h` | 通用代码区哈希与复制辅助 | 修改前确认所有调用点的缓存维护要求 |
 | `slave.h` | Z62S 副核模块 ABI 与入口声明 | 修改前确认加载器协议兼容 |
 | `slave_peer.h` | 双 EXPEED 6 主从共享窗口、peer 头部和 cache 维护辅助 | 修改前确认 host 侧协议一致 |
@@ -48,7 +50,7 @@
 资源表包含以下类别：
 
 - **动态菜单文本槽位**（`Z62_TEXT_SLOT_*`）：C1.70 可用槽位范围 0–299；grid 预留 250–254，setup 根行预留 255–259。编入焦距显示时第六行预留 260，RAW 的 Off 改用共享槽 297。未编入时 RAW 的 Off 仍用 260。其余文本项使用 261–299。
-- **原生文本 ID**（`Z62_NATIVE_TEXT_*`）：INFO 页使用 `0x9e5..0x9eb`，RAW LOG 使用 `0x9ec`；这些文本通过 `info_page.h` 的独立 locale 扩展表追加，不占用或修改 0–299 动态槽位。新增自定义文本时同步扩展该表及其 offsets/attrs，不要越界写动态槽。
+- **原生文本 ID**（`Z62_NATIVE_TEXT_*`）：普通构建的 INFO 页使用 `0x9e5..0x9eb`，RAW LOG 使用 `0x9ec`；这些文本通过 `info_page.h` 的独立 locale 扩展表追加，不占用或修改 0–299 动态槽位。`--menu-locale` 构建改由 `feature_labels.h` 统一安装词表，RAW LOG 使用 `menu_labels.def` 的 `Z62_LABEL_RAW_LOG`，不再安装独立扩展表。新增自定义文本时同步扩展对应表及其 offsets/attrs，不要越界写动态槽。
 - **Row ID**（`Z62_ROW_ID_*`）：setup 根行、grid 行、各功能二级页行；setup 根行从 `0x2ff0` 起，grid 从 `0x2ff8` 起。
 - **配置键**（`Z62_CFG_KEY_*`）：`0x5a620000..0x5a62001d` 的 profile/界面配置区、`0x5a620100..` 的功能配置区，以及已有 legacy 键。
 - **Hook 点**（`Z62_HOOK_*`）：原厂函数指针槽、菜单头和页面对象；多个功能共享的链（如 `Z62_HOOK_LIVE_UPDATE`、`Z62_HOOK_TOUCH`、`Z62_HOOK_MOVIE_RECORD`）必须在 owner/注释中标明。
@@ -59,6 +61,7 @@
 
 - 功能代码与功能头文件：`../plugins/*.c`、`../plugins/*.h`
 - 菜单配置：`../plugins/module_config.h`
+- 菜单本地化插件入口：`../plugins/menu_locale.c`（`--menu-locale`，词表与动态预留见 `feature_labels.h` / `menu_labels.def`）
 - 插件组合与初始化顺序：`../plugins/plugins.generated.h`（由 `feature_table.py` 的 `PLUGIN_FILES` / `PLUGIN_ENTRIES` 生成）
 - 共享资源 ID：`resource_ids.h`（由 `feature_table.py` 统一生成）
 

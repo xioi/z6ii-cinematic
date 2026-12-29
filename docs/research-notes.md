@@ -2623,3 +2623,12 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - RAW 波形仅在 RAW 视频录制时读取真实 12bit Bayer，待机回退实时取景亮度；采样 96×64，并允许预览环在两帧安全窗口内前进。`RAW LIN(REC)` 保持 252–4095 线性映射，`RAW LOG(REC)` 使用 4EV 对数显示，一级行简写为 `LIN`/`LOG`。RAW LOG 通过 `info_page.h` 的独立 locale 扩展表提供 `0x9ec`，原动态槽 0–299 不变。
 - RAW worker 在 `rv_open` 时每轮至少休眠 1 ms，避免槽满时高优先级任务忙转饿死原厂录像任务。该修复在 `z63c-dev` 已经用户真机确认恢复正常；当前回移植仍需重新构建并做本仓库真机回归。
 - 早前真机证据表明待机只有 1516×854 LiveView，2022×1138/pitch 3040 的 fmt=2 源在录像启动后才出现，因此没有带回待机强制 RAW 采集实验。
+
+
+## 三语菜单与共享文本目录回移植（2026-12-29）
+
+来源为 `z63c-dev` 的 squash 提交 `e9570a4`（PR #1）。`--menu-locale` 为默认关闭的实验选项，简体中文、繁体中文使用 `sdk/menu_labels.def` 词表，其他语言回退英文。`feature_labels.h` 保留原厂 ROM 文本基址，仅替换样式、偏移和属性表；`menu_locale.c` 在 grid 与 module_config 前安装词表。
+
+- 普通构建继续由 `info_page.h` 安装 8 项独立扩展文本（INFO 7 项和 `Z62_NATIVE_TEXT_HIST_RAW_LOG=0x9ec`）；本地化构建由共享词表提供 `RAW_LOG`，视频波形页使用 `Z62_LABEL_RAW_LOG`，不重复安装独立扩展表。
+- `Focal length` 根行及 Off/On 子页已接入 `module_config_localize()`，`menu_locale` 的 `requires_any` 包含 `focal_length`。文本表未就绪时保留 ASCII 回退，视频波形子页只准备前 4 项并夹紧当前选择，避免 RAW LOG 扩展 ID 越界。
+- 源仓库已通过 8 组三语二进制词表检查，并在 QEMU 中国大陆区域/简体中文下验证设定根行和画幅辅助线子页。繁体、语言切换、INFO 页、焦距与 RAW LOG 的新增显示及真机持久化仍需在本仓库回归。

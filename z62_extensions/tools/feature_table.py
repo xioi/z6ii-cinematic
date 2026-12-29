@@ -102,6 +102,7 @@ PLUGIN_FILES: tuple[PluginFile, ...] = (
     PluginFile('movie_limit.h', 'Z62_WITH_MOVIE', 'movie'),
     PluginFile('movie_rotation.h', 'Z62_WITH_MOVIE_ROTATION', 'video_rotation'),
     PluginFile('raw12_hook_only.h', 'Z62_WITH_RAW12_HOOK_ONLY', 'raw12_hook_only'),
+    PluginFile('menu_locale.c', 'Z62_WITH_MENU_LOCALE', 'localization'),
     PluginFile('module_config.h', '', 'module_config'),
     PluginFile('menu_sdk_test.c', 'Z62_MENU_SDK_TEST', 'menu_sdk_test'),
     PluginFile('portrait_menu.c', 'Z62_WITH_PORTRAIT', 'portrait'),
@@ -121,6 +122,7 @@ PLUGIN_ENTRIES: tuple[PluginEntry, ...] = (
     PluginEntry('ready', 'z62_plugin_portrait_ready', 'Z62_WITH_PORTRAIT', 'portrait'),
     PluginEntry('init', 'z62_plugin_portrait_install', 'Z62_WITH_PORTRAIT', 'portrait',
                 cleanups=(('Z62_WITH_GRID', 'z62_plugin_grid_restore_dispatch'),)),
+    PluginEntry('install', 'z62_plugin_menu_locale_install', 'Z62_WITH_MENU_LOCALE', 'localization'),
     PluginEntry('install', 'z62_plugin_grid_install', 'Z62_WITH_GRID', 'grid'),
     PluginEntry('install', 'z62_plugin_waveform_install', 'Z62_WITH_WAVEFORM', 'waveform'),
     PluginEntry('install', 'z62_plugin_raw12_hook_only_install', 'Z62_WITH_RAW12_HOOK_ONLY',
@@ -151,6 +153,7 @@ GROUPS: dict[str, str] = {
     'opengate': 'OpenGate recording geometry',
     'menu': 'menu diagnostics and standalone menu tests',
     'benchmark': 'write and capture benchmarks',
+    'localization': 'native menu text catalog and dynamic text reservation',
 }
 
 # Keep this table in sync with argparse in build.py.  `flags` lists every
@@ -221,6 +224,10 @@ FEATURES: tuple[Feature, ...] = (
     Feature('menu_snapshot_diag', ('--menu-snapshot-diag',), 'menu_snapshot_diag', kind='diagnostic', group='menu', requires=('no_module_config',), conflicts=('portrait', 'evf', 'movie', 'video_rotation', 'focus_probe', 'grid', 'battery_percent', 'raw12_video', 'menu_page_diag')),
     Feature('menu_sdk_test', ('--menu-sdk-test',), 'menu_sdk_test', kind='diagnostic', group='menu', requires=('no_module_config',), conflicts=('portrait', 'evf', 'movie', 'video_rotation', 'focus_probe', 'grid', 'battery_percent', 'raw12_video', 'nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag')),
     Feature('raw_menu_test', ('--raw-menu-test',), 'raw_menu_test', kind='diagnostic', group='menu', conflicts=('raw12_video', 'nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag', 'menu_sdk_test', 'battery_percent')),
+    Feature('menu_locale', ('--menu-locale',), 'menu_locale', group='localization',
+            requires_any=('grid', 'battery_percent', 'focal_length', 'raw12_video', 'raw_menu_test', 'waveform'),
+            defines=('Z62_WITH_MENU_LOCALE',), experimental=True,
+            description='Localized setup-menu labels (EN/SC/TC) with reserved dynamic text rows'),
     Feature('no_module_config', ('--no-module-config',), 'no_module_config', kind='build', group='core'),
     Feature('no_loaded_indicator', ('--no-loaded-indicator',), 'no_loaded_indicator', kind='build', group='core'),
     Feature('portrait_popup_diag', ('--portrait-popup-diag',), 'portrait_popup_diag', kind='diagnostic', group='portrait', requires=('raw12_video', 'portrait_live_invalidate_probe_hook')),

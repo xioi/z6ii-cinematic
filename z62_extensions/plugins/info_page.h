@@ -4,20 +4,28 @@
 #include "z62.h"
 #include "resource_ids.h"
 #include "info_bitmap.h"
+#include "feature_labels.h"
 
 #define Z62_INFO_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define Z62_INFO_LANGUAGES 36u
+#if Z62_WITH_MENU_LOCALE
+/* The locale build reserves the INFO rows in the shared feature catalog, so
+ * the localizer's text table already supplies these IDs. */
+#define Z62_INFO_FIRST_TEXT Z62_LABEL_INFO_TITLE
+#else
 #define Z62_INFO_FACTORY_TEXTS Z62_NATIVE_TEXT_FACTORY_END
 #define Z62_INFO_FIRST_TEXT Z62_NATIVE_TEXT_INFO_BASE
-#define Z62_INFO_PAGE_LABEL_COUNT 7u
 #define Z62_INFO_LABEL_COUNT 8u
 #define Z62_INFO_TOTAL_TEXTS (Z62_INFO_FIRST_TEXT+Z62_INFO_LABEL_COUNT)
 #define Z62_INFO_STYLE_TEMPLATE 0x2cbu
 #define Z62_INFO_LATIN_STYLE 6u
+#endif
+#define Z62_INFO_PAGE_LABEL_COUNT 7u
 #define Z62_INFO_EVENTS 15u
 #define Z62_INFO_CONTROL_EVENTS 13u
 #define Z62_INFO_BACK_EVENT 29u
 
+#if !Z62_WITH_MENU_LOCALE
 static const unsigned short z62_info_title[]=u"INFO";
 static const unsigned short z62_info_author[]=u"z6ii-cinematic by Yorei Puewwoc";
 static const unsigned short z62_info_url[]=u"github.com/xioi/z6ii-cinematic";
@@ -33,6 +41,7 @@ static const z62_u32 z62_info_styles[Z62_INFO_LABEL_COUNT]={
     0u,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,
     Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,0u
 };
+#endif /* !Z62_WITH_MENU_LOCALE */
 
 struct z62_info_page {
     z62_u32 header[6],text[Z62_INFO_PAGE_LABEL_COUNT+2u][8];
@@ -45,6 +54,7 @@ static z62_u32 z62_info_prepared;
 static z62_u32 z62_info_page_slot;
 static z62_u32 z62_info_locale_ready;
 
+#if !Z62_WITH_MENU_LOCALE
 static z62_u32 z62_info_copy_text(unsigned short *dst,const unsigned short *src)
 {
     z62_u32 n=0;
@@ -127,6 +137,7 @@ static z62_u32 z62_info_locale_ensure(void)
     if(!result) z62_info_locale_ready=1;
     return result;
 }
+#endif /* !Z62_WITH_MENU_LOCALE */
 
 #if Z62_WITH_LOADED_INDICATOR
 static z62_u32 z62_info_page_prepare(void)
@@ -135,8 +146,12 @@ static z62_u32 z62_info_page_prepare(void)
     const z62_u32 *bh=(const z62_u32 *)Z62_HOOK_INFO_TEMPLATE;
     if(bh[0]!=8u || bh[1]!=0x118825fcu || bh[2]!=0x117c9f4cu ||
        bh[3]!=0x117dd184u || bh[4]!=0x118179d4u || bh[5]!=0x10001u) return 5u;
+#if Z62_WITH_MENU_LOCALE
+    if(!z62_labels_ready) return 3u;
+#else
     z62_u32 r=z62_info_locale_ensure();
     if(r) return r;
+#endif
     for(z62_u32 i=0;i<6u;++i) z62_info_page.header[i]=bh[i];
     const z62_u32 (*text)[8]=(const z62_u32 (*)[8])bh[2];
     for(z62_u32 j=0;j<8u;++j) z62_info_page.text[0][j]=text[0][j];

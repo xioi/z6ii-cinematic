@@ -167,6 +167,8 @@ def main():
                         help='capture video UI geometry and image angles to Z62UI.BIN (diagnostic)')
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
+    parser.add_argument('--menu-locale', action='store_true',
+                        help='localized setup-menu labels (EN/SC/TC) using the native text catalog (experimental)')
     parser.add_argument('--focal-length', action='store_true',
                         help='Add focal length and its setup menu switch')
     args = parser.parse_args()
@@ -265,12 +267,14 @@ def main():
                          menu_sdk_test=args.menu_sdk_test, histogram=False,
                          module_config=module_config_enabled,
                          loaded_indicator=loaded_indicator_enabled,
+                         menu_locale=args.menu_locale,
                          portrait_menu=False)
     raw12_hook = args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.raw12_video or args.raw12_standby_probe
     raw12_export = args.nef_dump or args.write_bench or args.write_latency_bench or args.write_zrv_bench or args.raw12_standby_probe
     defines = [f'Z62_WITH_PORTRAIT={int(portrait)}',
                'Z62_PORTRAIT_NO_MENU=1',
                f'Z62_WITH_LOADED_INDICATOR={int(loaded_indicator_enabled)}',
+               f'Z62_WITH_MENU_LOCALE={int(args.menu_locale)}',
                f'Z62_WITH_MODULE_CONFIG={int(module_config_enabled)}',
                f'Z62_MENU_PAGE_DIAG={int(args.menu_page_diag)}',
                f'Z62_MENU_SNAPSHOT_DIAG={int(args.menu_snapshot_diag)}',

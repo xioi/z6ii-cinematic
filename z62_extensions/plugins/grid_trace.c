@@ -337,7 +337,11 @@ Z62_PLUGIN_READY(grid)
 Z62_PLUGIN_INSTALL(grid)
 {
     (void)api;
+#if Z62_WITH_MENU_LOCALE
+    (void)grid_install(z62_labels_ready ? Z62_LABEL_GOLDEN : 0u);
+#else
     (void)grid_install(0u);
+#endif
     return 0u;
 }
 

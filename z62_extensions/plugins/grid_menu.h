@@ -3,6 +3,7 @@
 #define Z62_GRID_MENU_H
 #include "z62.h"
 #include "resource_ids.h"
+#include "feature_labels.h"
 
 /* C 1.70 native framing-grid page. This storage remains live until power-off.
  *
@@ -189,6 +190,11 @@ static void z62_grid_menu_publish(z62_u32 golden_text)
         const z62_u32 *events=(const z62_u32 *)stock_grid_maps[stock_row];
         for(z62_u32 col=0;col<7;++col)
             z62_grid_menu.rows[row][col]=stock_grid_rows[stock_row*7+col];
+#if Z62_WITH_MENU_LOCALE
+        if(style==Z62_GRID_OFF && golden_text) {
+            z62_grid_menu.rows[row][0]=Z62_LABEL_OFF;
+        } else
+#endif
         if(style==Z62_GRID_GOLDEN && golden_text) {
             z62_grid_menu.rows[row][0]=golden_text;
         } else {

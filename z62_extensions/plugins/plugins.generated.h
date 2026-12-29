@@ -27,6 +27,9 @@
 #if Z62_WITH_RAW12_HOOK_ONLY /* raw12_hook_only */
 #include "raw12_hook_only.h"
 #endif
+#if Z62_WITH_MENU_LOCALE /* localization */
+#include "menu_locale.c"
+#endif
 #include "module_config.h"
 #if Z62_MENU_SDK_TEST /* menu_sdk_test */
 #include "menu_sdk_test.c"
@@ -104,6 +107,10 @@ static z62_u32 z62_plugins_install(const struct z62_api *api)
     z62_u32 result=0u;
     (void)api;
     (void)result;
+#if Z62_WITH_MENU_LOCALE
+    result=z62_plugin_menu_locale_install(api);
+    if(result) return result;
+#endif
 #if Z62_WITH_GRID
     result=z62_plugin_grid_install(api);
     if(result) return result;

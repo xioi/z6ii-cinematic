@@ -33,6 +33,9 @@
 #ifndef Z62_WITH_MODULE_CONFIG
 #define Z62_WITH_MODULE_CONFIG 1
 #endif
+#ifndef Z62_WITH_MENU_LOCALE
+#define Z62_WITH_MENU_LOCALE 0
+#endif
 #ifndef Z62_MENU_PAGE_DIAG
 #define Z62_MENU_PAGE_DIAG 0
 #endif

@@ -87,7 +87,7 @@ python3 z62_extensions/tools/build.py --profile release \
 
 profile 可以与显式功能开关同时给出，最终启用功能是 profile 与显式开关的并集；manifest 的 `configuration.profile` 记录所选 profile。`.github/workflows/ci.yml` 在 PR/普通 push 下构建 `nightly` 和 `release`，`schedule` 只构建 `nightly`，`v*` tag 只构建 `release`。
 
-新增功能时先在 `feature_table.py` 的 `FEATURES` 登记（必须同时指定功能 `group`、依赖/冲突/隐含关系和选项范围），再加入 `nightly`；验证稳定后再加入 `release`。`build.py` 不再手写功能级依赖或互斥检查，所有约束统一由 `validate_configuration()` 校验；`FEATURES.group` 当前分为 `core`、`portrait`、`focus`、`waveform`、`grid`、`battery`、`recording`、`raw12`、`opengate`、`menu`、`benchmark`，用于按功能语义生成测试组合。`--profile` 的 `PROFILE_OPTIONS` 只用于 profile 默认选项，命令行显式选项优先。
+新增功能时先在 `feature_table.py` 的 `FEATURES` 登记（必须同时指定功能 `group`、依赖/冲突/隐含关系和选项范围），再加入 `nightly`；验证稳定后再加入 `release`。`build.py` 不再手写功能级依赖或互斥检查，所有约束统一由 `validate_configuration()` 校验；`FEATURES.group` 当前分为 `core`、`portrait`、`focus`、`waveform`、`grid`、`battery`、`recording`、`raw12`、`opengate`、`menu`、`benchmark`、`localization`，用于按功能语义生成测试组合。`--profile` 的 `PROFILE_OPTIONS` 只用于 profile 默认选项，命令行显式选项优先。
 
 ### 功能参数
 
@@ -99,6 +99,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--evf` | 实验性 EVF 竖屏拍摄信息 | 自动启用 `--portrait` |
 | `--focal-length` | [焦距显示](focal-length.md)，使用原厂焦距文字位置 | Nightly 包含，机内默认关闭。自动启用竖拍取景刷新回调，需要配置菜单，不能与 `--focus-probe` 同用 |
 | `--battery-percent` | 后屏[电量百分比](battery-percent.md)，跟随原厂电池图层显隐 | 自动启用竖屏刷新回调，需保留模块配置菜单。Battery percent 默认 Off |
+| `--menu-locale` | [统一菜单本地化](menu-localization.md)：模块自有菜单行改用原厂文本表 ID，简体/繁体用词表译文，其余语言回退英文；预留 8 行动态文本 | 需配合 `--grid`、`--battery-percent`、`--focal-length`、`--waveform`、`--raw12-video`、`--raw-menu-test` 之一；实验性，未进 `nightly`/`release` profile，尚未真机验证 |
 | `--waveform` | 照片和视频模式的 LCD [实时亮度波形图](waveform.md)；照片和视频模式另含[画幅辅助线](framing-guide.md)（1:1、4:3、2:1、2.35:1、3:1） | 保留默认配置菜单，以便切换 HIST / WAVE 与 Framing guide |
 | `--grid` | 把原生[取景网格](grid-guide.md)页改写为样式选择器（Off/4x4/3x3/Golden ratio，`--grid-2x2` 追加 2×2 行）并在实时取景叠加网格线 | 无，可独立构建；QEMU 不合成叠加层；真机验证已通过（2026-12-22，见[研究笔记](research-notes.md)） |
 | `--movie` | 实验性普通录像时长扩展 | 无，可独立构建 |

@@ -5,6 +5,7 @@
 #include "plugin.h"
 #include "user_config.h"
 #include "raw12_config.h"
+#include "feature_labels.h"
 
 #ifndef Z62_WITH_MODULE_CONFIG
 #define Z62_WITH_MODULE_CONFIG 1
@@ -199,6 +200,9 @@ static z62_u32 module_config_raw_set_volume(z62_u32 mode)
 #endif
     if(result!=Z62_USER_CONFIG_OK) return result;
     z62_menu_set_label_slot(Z62_TEXT_SLOT_RAW_VOLUME,module_config_raw_volume_labels[mode]);
+#if Z62_WITH_MENU_LOCALE
+    if(z62_labels_ready) module_config_raw_page.rows[2][0]=Z62_LABEL_CARD_AUTO+mode;
+#endif
     return module_config_raw_show(&module_config_raw_page,2u);
 }
 
@@ -216,6 +220,9 @@ static z62_u32 module_config_raw_set_suppress(z62_u32 suppress)
     movie_sink_refresh();
 #endif
     z62_menu_set_label_slot(Z62_TEXT_SLOT_RAW_SUPPRESS_MOV,module_config_raw_mov_labels[suppress]);
+#if Z62_WITH_MENU_LOCALE
+    if(z62_labels_ready) module_config_raw_page.rows[3][0]=Z62_LABEL_MOV_OFF+suppress;
+#endif
     return module_config_raw_show(&module_config_raw_page,3u);
 }
 
@@ -362,7 +369,13 @@ z62_u32 histogram_sample_worker(void);
 #define MODULE_CONFIG_HIST_OPT_HIST_SLOT Z62_TEXT_SLOT_HIST_HIST
 #define MODULE_CONFIG_HIST_OPT_WAVE_SLOT Z62_TEXT_SLOT_HIST_WAVE
 #define MODULE_CONFIG_HIST_OPT_RAW_SLOT Z62_TEXT_SLOT_HIST_RAW
+#if Z62_WITH_MENU_LOCALE
+#define MODULE_CONFIG_HIST_OPT_RAW_LOG_SLOT Z62_LABEL_RAW_LOG
+#define MODULE_CONFIG_HIST_VIDEO_ITEM_COUNT (z62_labels_ready ? 5u : 4u)
+#else
 #define MODULE_CONFIG_HIST_OPT_RAW_LOG_SLOT Z62_NATIVE_TEXT_HIST_RAW_LOG
+#define MODULE_CONFIG_HIST_VIDEO_ITEM_COUNT 5u
+#endif
 #define MODULE_CONFIG_HIST_OPT_RGB_SLOT Z62_TEXT_SLOT_HIST_RGB
 #define MODULE_CONFIG_HIST_PHOTO_LABEL_SLOT Z62_TEXT_SLOT_HIST_PHOTO_LABEL
 #define MODULE_CONFIG_HIST_PHOTO_VALUE_SLOT Z62_TEXT_SLOT_HIST_PHOTO_VALUE
@@ -481,7 +494,13 @@ static z62_u32 module_config_open_hist_video(z62_u32 a,z62_u32 b,z62_u32 c,z62_u
     z62_u32 parent=module_config_menu_parent(MODULE_CONFIG_MOVIE_PAGE_ID,MODULE_CONFIG_MOVIE_HEADER);
     if(!parent) return 1;
     module_config_hist_refresh_values();
+#if Z62_WITH_MENU_LOCALE
+    z62_u32 selected=histogram_video_mode();
+    if(!z62_labels_ready && selected>3u) selected=3u;
+    module_config_hist_video_page.selected=selected;
+#else
     module_config_hist_video_page.selected=histogram_video_mode();
+#endif
     return z62_native_menu_show_parent(&module_config_hist_video_page,parent);
 }
 
@@ -553,6 +572,12 @@ static int module_config_menus_prepare(void)
                                  MODULE_CONFIG_HIST_VIDEO_LABEL_SLOT,
                                  MODULE_CONFIG_HIST_VIDEO_VALUE_SLOT,
                                  Z62_ROW_ID_HIST_VIDEO_ROW,module_config_open_hist_video)) return 1;
+#if Z62_WITH_MENU_LOCALE
+    if(z62_labels_ready) {
+        z62_localize_row(module_config_photo_rows[MODULE_CONFIG_PHOTO_ROW],Z62_LABEL_HIST);
+        z62_localize_row(module_config_movie_rows[MODULE_CONFIG_MOVIE_ROW],Z62_LABEL_HIST);
+    }
+#endif
     return 0;
 }
 
@@ -635,6 +660,40 @@ static z62_u32 module_config_callback(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 }
 #endif
 
+#if Z62_WITH_MENU_LOCALE
+/* Switch every localized row from its ASCII fallback slot to the native
+ * catalog ID once the label table is published. */
+static void module_config_localize(void)
+{
+    if(!z62_labels_ready) return;
+#if Z62_RAW12_VIDEO
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_RAW_MENU_ROW],Z62_LABEL_RAW);
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_EI_ROW],Z62_LABEL_EI);
+    z62_localize_row(module_config_raw_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(module_config_raw_page.rows[2],Z62_LABEL_CARD_AUTO+module_config_raw_volume());
+    z62_localize_row(module_config_raw_page.rows[3],Z62_LABEL_MOV_OFF+module_config_raw_suppress());
+    z62_localize_row(module_config_raw_volume_page.rows[0],Z62_LABEL_AUTO);
+    z62_localize_row(module_config_raw_mov_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(module_config_raw_mov_page.rows[1],Z62_LABEL_ON);
+    z62_localize_row(module_config_ei_page.rows[0],Z62_LABEL_OFF);
+#endif
+#if Z62_WITH_WAVEFORM
+    z62_localize_row(module_config_menu.rows[MODULE_CONFIG_FRAME_GUIDE_ROW],Z62_LABEL_GUIDE);
+    z62_localize_row(module_config_guide_page.rows[0],Z62_LABEL_OFF);
+#endif
+#ifdef Z62_BATTERY_PERCENT
+    z62_localize_row(module_config_menu.rows[battery_row],Z62_LABEL_BATTERY);
+    z62_localize_row(battery_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(battery_page.rows[1],Z62_LABEL_ON);
+#endif
+#ifdef Z62_FOCAL_LENGTH
+    z62_localize_row(module_config_menu.rows[focal_row],Z62_LABEL_FOCAL);
+    z62_localize_row(focal_page.rows[0],Z62_LABEL_OFF);
+    z62_localize_row(focal_page.rows[1],Z62_LABEL_ON);
+#endif
+}
+#endif
+
 static void module_config_worker(void *ignored)
 {
     (void)ignored;
@@ -683,10 +742,12 @@ static void module_config_worker(void *ignored)
             module_config_ei_ready=1;
 #endif
 #if Z62_WITH_WAVEFORM
+#if !Z62_WITH_MENU_LOCALE
             if(!module_config_hist_ready && z62_info_locale_ensure()) {
                 MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
                 continue;
             }
+#endif
             if(!module_config_hist_ready) {
                 z62_menu_dynamic_label("HIST",MODULE_CONFIG_HIST_OPT_HIST_SLOT,0u);
                 z62_menu_dynamic_label("WAVE",MODULE_CONFIG_HIST_OPT_WAVE_SLOT,0u);
@@ -699,7 +760,7 @@ static void module_config_worker(void *ignored)
                (z62_native_menu_prepare(&module_config_hist_photo_page,0,
                                         module_config_hist_photo_items,3) ||
                 z62_native_menu_prepare(&module_config_hist_video_page,0,
-                                        module_config_hist_video_items,5))) {
+                                        module_config_hist_video_items,MODULE_CONFIG_HIST_VIDEO_ITEM_COUNT))) {
                 MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
                 continue;
             }
@@ -733,7 +794,13 @@ static void module_config_worker(void *ignored)
 #if Z62_WITH_LOADED_INDICATOR
             if(!module_config_info_ready) {
                 z62_menu_dynamic_label("INFO",MODULE_CONFIG_INFO_VALUE_SLOT,2u);
+#if Z62_WITH_MENU_LOCALE
+                /* Without the label table the INFO page has no text IDs; keep
+                 * the rest of the root menu available instead of retrying. */
+                if(z62_labels_ready && z62_info_page_prepare()) {
+#else
                 if(z62_info_page_prepare()) {
+#endif
                     MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
                     continue;
                 }
@@ -765,6 +832,9 @@ static void module_config_worker(void *ignored)
             rows[count++]=(struct z62_menu_row){"Focal length",focal_open,focal_enabled()?0xd2u:0xd1u,0u};
 #endif
             if(!z62_menu_prepare_rows(&module_config_menu,rows,count)) {
+#if Z62_WITH_MENU_LOCALE
+                module_config_localize();
+#endif
                 z62_menu_publish_rows(&module_config_menu,count);
                 module_config_installed=1;
             }
