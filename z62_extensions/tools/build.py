@@ -14,6 +14,8 @@ SOURCE = ROOT / 'plugins/extensions.c'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', choices=sorted(feature_table.PROFILES),
+                        help='named feature profile: nightly or release')
     parser.add_argument('--portrait', action='store_true',
                         help='rotate the LCD shooting and supported menu UI')
     parser.add_argument('--portrait-no-hooks', action='store_true',
@@ -166,6 +168,14 @@ def main():
     parser.add_argument('--battery-percent', action='store_true',
                         help='Add LCD battery percentage and its setup menu switch')
     args = parser.parse_args()
+    feature_table.validate_profiles()
+    if args.profile:
+        for key in feature_table.PROFILES[args.profile]:
+            feature = feature_table.FEATURE_BY_KEY[key]
+            if feature.kind != 'option':
+                setattr(args, feature.dest, True)
+        for key, value in feature_table.PROFILE_OPTIONS.get(args.profile, {}).items():
+            setattr(args, feature_table.FEATURE_BY_KEY[key].dest, value)
     errors = feature_table.validate_configuration(vars(args))
     if errors:
         parser.error('; '.join(errors))
@@ -190,7 +200,8 @@ def main():
     portrait_touch_hook = args.portrait_touch_hook or args.portrait_live_hook or args.portrait_live_probe_hook or args.portrait_live_invalidate_probe_hook or args.portrait_touch_slot_hook or args.portrait_page_hook or args.portrait_menu_refresh_hook
     portrait_live_hook = args.portrait_touch_hook or args.portrait_live_hook
     portrait_touch_slot_hook = args.portrait_touch_hook or args.portrait_live_probe_hook or args.portrait_live_invalidate_probe_hook or args.portrait_touch_slot_hook or args.portrait_page_hook or args.portrait_menu_refresh_hook
-    configuration = dict(portrait=portrait,
+    configuration = dict(profile=args.profile,
+                         portrait=portrait,
                          portrait_hooks=portrait and not args.portrait_no_hooks,
                          portrait_draw_hook=portrait and portrait_draw_hook,
                          portrait_nav_hook=portrait and portrait_nav_hook,
