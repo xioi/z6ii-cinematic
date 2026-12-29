@@ -2641,3 +2641,8 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 ### 用户真机验收反馈（2026-12-29）
 
 用户使用 `final-nightly-locale/Z62APP.BIN`（SHA-256 `2b8aa0f7d2c4b39a5710dbd1be0bbe1c9d3d37f2651f6cc927c5b10720b94329`）完成实际拍摄回归：在 RAW LOG 波形、OpenGate 30p 和 1080p30 下分别录制约 2–3 分钟，开启 EI，并快速大幅转动拨轮在照片/录像模式间切换；同时检查三语菜单。用户反馈这些功能均正常，模式切换与 EI 未出现卡顿或录像中断，三语显示效果良好。本轮按此结果收尾，不再要求用户执行完整组合测试矩阵。该反馈覆盖上述模式和时长，不外推为 4K RAW、其他 OpenGate 帧率、EVF 或更长录像的验证结论。
+
+
+### PR #11 独立合入版本的验证（2026-12-29）
+
+为跳过 draft PR #10，#11 回退了实验性 ZRV 时间码及双 EXPEED 6 文档，使分支可直接基于 `origin/master` 合入。独立版本通过 37 项 Python 单元测试、12 项 Rust 测试、8 组三语构建与文本检查，以及 release、nightly+locale 和独立无配置菜单波形构建。最终 nightly+locale 为 `artifacts/sync-z63c/independent-nightly-locale/Z62APP.BIN`，130,496 B，SHA-256 `91ab3550fc1225a2415fa493998e22176649b3e0e68564c6f2be1894cc606faf`；OpenGate、OpenGate MOV、焦距和三语均启用。时间码和双核文档仍只保留在 #10，不属于 #11 的合入内容。
