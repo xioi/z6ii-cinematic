@@ -249,7 +249,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
         'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',
         'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
         'raw12_video_direct_write', 'raw12_video_advance2',
-        'raw12_video_mxic_window', 'raw12_video_mxic_test',
+        'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
     ),
 }
 PROFILE_OPTIONS: dict[str, dict[str, int | str | bool]] = {

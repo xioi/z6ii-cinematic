@@ -2646,3 +2646,8 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 ### PR #11 独立合入版本的验证（2026-12-29）
 
 为跳过 draft PR #10，#11 回退了实验性 ZRV 时间码及双 EXPEED 6 文档，使分支可直接基于 `origin/master` 合入。独立版本通过 37 项 Python 单元测试、12 项 Rust 测试、8 组三语构建与文本检查，以及 release、nightly+locale 和独立无配置菜单波形构建。最终 nightly+locale 为 `artifacts/sync-z63c/independent-nightly-locale/Z62APP.BIN`，130,496 B，SHA-256 `91ab3550fc1225a2415fa493998e22176649b3e0e68564c6f2be1894cc606faf`；OpenGate、OpenGate MOV、焦距和三语均启用。时间码和双核文档仍只保留在 #10，不属于 #11 的合入内容。
+
+
+### OpenGate 纳入 release profile（2026-12-29）
+
+`PROFILES['release']` 新增 `opengate` 与 `opengate_mov`，profile 测试同步改为要求两项启用，构建文档更新为 release 包含 OpenGate、默认不含焦距。37 项 Python 单元测试、生成头检查、py_compile、release 与 release+locale 实际构建及三语文本检查均通过。release 产物 `artifacts/release-opengate/release/Z62APP.BIN` 为 120,696 B，SHA-256 `e0a954fbc7c24fdb635838755caae7fcd30a750b26d229b318db317bbe41523c`；release+locale 产物 `artifacts/release-opengate/release-locale/Z62APP.BIN` 为 125,944 B，SHA-256 `644520247b45b98c75e633a670c8b3d4d5a3c7a1579ff6f60bd4f7182927d7cf`。两份 manifest 均确认 `opengate=true`、`opengate_mov=true`。本次只调整模块 profile，未修改 ZRV 转换器源码。

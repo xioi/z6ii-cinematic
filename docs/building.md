@@ -73,8 +73,8 @@ llvm-nm --version
 
 | Profile | 定位 | 当前内容 |
 | --- | --- | --- |
-| `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
-| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 默认不含 `opengate`、`opengate_mov` 和 `focal_length` |
+| `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2、`opengate`/`opengate_mov`、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
+| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 `opengate` 和 `opengate_mov`，默认不含 `focal_length` |
 
 构建 profile：
 
