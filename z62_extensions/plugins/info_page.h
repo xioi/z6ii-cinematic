@@ -9,7 +9,8 @@
 #define Z62_INFO_LANGUAGES 36u
 #define Z62_INFO_FACTORY_TEXTS Z62_NATIVE_TEXT_FACTORY_END
 #define Z62_INFO_FIRST_TEXT Z62_NATIVE_TEXT_INFO_BASE
-#define Z62_INFO_LABEL_COUNT 7u
+#define Z62_INFO_PAGE_LABEL_COUNT 7u
+#define Z62_INFO_LABEL_COUNT 8u
 #define Z62_INFO_TOTAL_TEXTS (Z62_INFO_FIRST_TEXT+Z62_INFO_LABEL_COUNT)
 #define Z62_INFO_STYLE_TEMPLATE 0x2cbu
 #define Z62_INFO_LATIN_STYLE 6u
@@ -23,17 +24,18 @@ static const unsigned short z62_info_url[]=u"github.com/xioi/z6ii-cinematic";
 static const unsigned short z62_info_disc1[]=u"This patch is free to use, paid secondary";
 static const unsigned short z62_info_disc2[]=u"distribution is strictly prohibited";
 static const unsigned short z62_info_blank[]=u"";
+static const unsigned short z62_info_raw_log[]=u"RAW LOG(REC)";
 static const unsigned short *const z62_info_labels[Z62_INFO_LABEL_COUNT]={
     z62_info_title,z62_info_author,z62_info_url,z62_info_disc1,z62_info_disc2,
-    z62_info_blank,z62_info_blank
+    z62_info_blank,z62_info_blank,z62_info_raw_log
 };
 static const z62_u32 z62_info_styles[Z62_INFO_LABEL_COUNT]={
     0u,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,
-    Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE
+    Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,Z62_INFO_LATIN_STYLE,0u
 };
 
 struct z62_info_page {
-    z62_u32 header[6],text[Z62_INFO_LABEL_COUNT+2u][8];
+    z62_u32 header[6],text[Z62_INFO_PAGE_LABEL_COUNT+2u][8];
     z62_u32 row[7],map[1];
     z62_u32 events[Z62_INFO_EVENTS][4];
     z62_u32 callbacks[5];
@@ -41,6 +43,7 @@ struct z62_info_page {
 static struct z62_info_page z62_info_page;
 static z62_u32 z62_info_prepared;
 static z62_u32 z62_info_page_slot;
+static z62_u32 z62_info_locale_ready;
 
 static z62_u32 z62_info_copy_text(unsigned short *dst,const unsigned short *src)
 {
@@ -117,19 +120,28 @@ static z62_u32 z62_info_locale_install(void)
     return 0;
 }
 
+static z62_u32 z62_info_locale_ensure(void)
+{
+    if(z62_info_locale_ready) return 0;
+    z62_u32 result=z62_info_locale_install();
+    if(!result) z62_info_locale_ready=1;
+    return result;
+}
+
+#if Z62_WITH_LOADED_INDICATOR
 static z62_u32 z62_info_page_prepare(void)
 {
     if(z62_info_prepared) return 0;
     const z62_u32 *bh=(const z62_u32 *)Z62_HOOK_INFO_TEMPLATE;
     if(bh[0]!=8u || bh[1]!=0x118825fcu || bh[2]!=0x117c9f4cu ||
        bh[3]!=0x117dd184u || bh[4]!=0x118179d4u || bh[5]!=0x10001u) return 5u;
-    z62_u32 r=z62_info_locale_install();
+    z62_u32 r=z62_info_locale_ensure();
     if(r) return r;
     for(z62_u32 i=0;i<6u;++i) z62_info_page.header[i]=bh[i];
     const z62_u32 (*text)[8]=(const z62_u32 (*)[8])bh[2];
     for(z62_u32 j=0;j<8u;++j) z62_info_page.text[0][j]=text[0][j];
     z62_info_page.text[0][0]=Z62_INFO_FIRST_TEXT;
-    for(z62_u32 i=1u;i<Z62_INFO_LABEL_COUNT;++i) {
+    for(z62_u32 i=1u;i<Z62_INFO_PAGE_LABEL_COUNT;++i) {
         for(z62_u32 j=0;j<8u;++j) z62_info_page.text[i][j]=text[1][j];
         z62_info_page.text[i][0]=Z62_INFO_FIRST_TEXT+i;
         z62_info_page.text[i][2]=text[1][2];
@@ -140,7 +152,7 @@ static z62_u32 z62_info_page_prepare(void)
     }
     const z62_u32 *tail=(const z62_u32 *)0x116d72bcu;
     for(z62_u32 j=0;j<16u;++j)
-        z62_info_page.text[Z62_INFO_LABEL_COUNT+j/8u][j%8u]=tail[j];
+        z62_info_page.text[Z62_INFO_PAGE_LABEL_COUNT+j/8u][j%8u]=tail[j];
     const z62_u32 *row=(const z62_u32 *)bh[3];
     for(z62_u32 i=0;i<7u;++i) z62_info_page.row[i]=row[i];
     z62_info_page.row[1]=z62_info_page.row[2]=0xffffu;
@@ -225,4 +237,5 @@ static void z62_info_paint(void)
     z62_info_draw(fb,module_config_info_zh1,module_config_info_zh1_w,module_config_info_zh1_h,75u,324u);
     z62_info_draw(fb,module_config_info_zh2,module_config_info_zh2_w,module_config_info_zh2_h,75u,376u);
 }
+#endif
 #endif

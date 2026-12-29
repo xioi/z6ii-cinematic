@@ -48,7 +48,7 @@
 资源表包含以下类别：
 
 - **动态菜单文本槽位**（`Z62_TEXT_SLOT_*`）：C1.70 可用槽位范围 0–299；grid 预留 250–254，setup 根行预留 255–259。编入焦距显示时第六行预留 260，RAW 的 Off 改用共享槽 297。未编入时 RAW 的 Off 仍用 260。其余文本项使用 261–299。
-- **原生文本 ID**（`Z62_NATIVE_TEXT_*`）：如 INFO 页自定义 locale 文本 ID、电池文本对象 ID。
+- **原生文本 ID**（`Z62_NATIVE_TEXT_*`）：INFO 页使用 `0x9e5..0x9eb`，RAW LOG 使用 `0x9ec`；这些文本通过 `info_page.h` 的独立 locale 扩展表追加，不占用或修改 0–299 动态槽位。新增自定义文本时同步扩展该表及其 offsets/attrs，不要越界写动态槽。
 - **Row ID**（`Z62_ROW_ID_*`）：setup 根行、grid 行、各功能二级页行；setup 根行从 `0x2ff0` 起，grid 从 `0x2ff8` 起。
 - **配置键**（`Z62_CFG_KEY_*`）：`0x5a620000..0x5a62001d` 的 profile/界面配置区、`0x5a620100..` 的功能配置区，以及已有 legacy 键。
 - **Hook 点**（`Z62_HOOK_*`）：原厂函数指针槽、菜单头和页面对象；多个功能共享的链（如 `Z62_HOOK_LIVE_UPDATE`、`Z62_HOOK_TOUCH`、`Z62_HOOK_MOVIE_RECORD`）必须在 owner/注释中标明。

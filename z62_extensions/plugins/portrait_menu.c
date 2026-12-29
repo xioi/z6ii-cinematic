@@ -50,9 +50,6 @@ static void wide_hud_update(z62_u32 preset,z62_u32 output_before);
 #ifndef Z62_PORTRAIT_TRACE
 #define Z62_PORTRAIT_TRACE 0
 #endif
-#if Z62_WITH_WAVEFORM
-static int waveform_touch_consume(const z62_u32 *event);
-#endif
 static z62_u32 portrait_draw(volatile z62_u32 *message,z62_u32 outputs,z62_u32 orientation);
 static z62_u32 portrait_ready(void);
 #if Z62_PORTRAIT_LIVE_PROBE_HOOK || Z62_PORTRAIT_LIVE_INVALIDATE_PROBE_HOOK
@@ -1469,19 +1466,6 @@ static void portrait_touch(const u32 *event)
 {
     void (*stock)(const u32 *)=CALL(TOUCH_STOCK,void,const u32 *);
     enum page page=current_page();
-#if Z62_WITH_WAVEFORM
-    if(page==LIVE && event && waveform_touch_consume(event)) {
-        union { u32 words[TOUCH_BYTES/4]; short points[TOUCH_BYTES/2]; } local;
-        for (u32 i=0;i<TOUCH_BYTES/4;++i) local.words[i]=event[i];
-        static const unsigned char offsets[]={0x12,0x1a,0x28,0x2c,0x30,0x34};
-        for (u32 i=0;i<sizeof(offsets)/sizeof(offsets[0]);++i) {
-            short *point=local.points+offsets[i]/2;
-            point[0]=point[1]=-4;
-        }
-        stock(local.words);
-        return;
-    }
-#endif
 #if Z62_PORTRAIT_POPUP_DIAG
     if (event && page==LIVE && ((const unsigned char *)event)[9] &&
         (!Z62_PORTRAIT_VIDEO_UI_DIAG || WORD(SHOOTING_MODE)==1)) {

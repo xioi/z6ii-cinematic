@@ -38,12 +38,12 @@
 #define Z62_TEXT_SLOT_EI_400 275u /* ei ei_page: EI 400 */
 #define Z62_TEXT_SLOT_HIST_HIST 276u /* waveform hist_photo/video_page: HIST */
 #define Z62_TEXT_SLOT_HIST_WAVE 277u /* waveform hist_photo/video_page: WAVE */
-#define Z62_TEXT_SLOT_HIST_RAW 278u /* waveform hist_video_page: RAW */
+#define Z62_TEXT_SLOT_HIST_RAW 278u /* waveform hist_video_page: RAW LIN(REC) */
 #define Z62_TEXT_SLOT_HIST_RGB 279u /* waveform hist_photo/video_page: RGB */
 #define Z62_TEXT_SLOT_HIST_PHOTO_LABEL 280u /* waveform photo_menu_root: Histogram display */
 #define Z62_TEXT_SLOT_HIST_PHOTO_VALUE 281u /* waveform photo_menu_root: HIST/WAVE/RGB */
 #define Z62_TEXT_SLOT_HIST_VIDEO_LABEL 282u /* waveform movie_menu_root: Histogram display */
-#define Z62_TEXT_SLOT_HIST_VIDEO_VALUE 283u /* waveform movie_menu_root: HIST/WAVE/RGB/RAW */
+#define Z62_TEXT_SLOT_HIST_VIDEO_VALUE 283u /* waveform movie_menu_root: HIST/WAVE/RGB/RAW LIN(REC)/RAW LOG(REC) */
 #define Z62_TEXT_SLOT_GUIDE_OFF 284u /* waveform framing_guide_page: Off */
 #define Z62_TEXT_SLOT_GUIDE_11 285u /* waveform framing_guide_page: 1:1 */
 #define Z62_TEXT_SLOT_GUIDE_43 286u /* waveform framing_guide_page: 4:3 */
@@ -65,6 +65,7 @@
 #define Z62_NATIVE_TEXT_FACTORY_END 0x9e4u /* number of factory text IDs / end offset */
 #define Z62_NATIVE_TEXT_GRID_GOLDEN 0x9e4u /* grid: legacy menu_locale first custom ID */
 #define Z62_NATIVE_TEXT_INFO_BASE 0x9e5u /* info_page: first custom INFO label ID; 7 labels 0x9e5..0x9eb */
+#define Z62_NATIVE_TEXT_HIST_RAW_LOG 0x9ecu /* waveform: first custom native text ID after INFO labels */
 #define Z62_NATIVE_TEXT_BATTERY_OBJECT 0x2f20u /* battery_percent: battery live text object id */
 
 /* Native menu row ids. */
@@ -111,7 +112,8 @@
 #define Z62_ROW_ID_HIST_OPT_WAVE 0x2fb3u /* waveform: photo waveform option WAVE */
 #define Z62_ROW_ID_HIST_VIDEO_HIST 0x2fb4u /* waveform: video waveform option HIST */
 #define Z62_ROW_ID_HIST_VIDEO_WAVE 0x2fb5u /* waveform: video waveform option WAVE */
-#define Z62_ROW_ID_HIST_VIDEO_RAW 0x2fb6u /* waveform: video waveform option RAW */
+#define Z62_ROW_ID_HIST_VIDEO_RAW 0x2fb6u /* waveform: video waveform option RAW LIN */
+#define Z62_ROW_ID_HIST_VIDEO_RAW_LOG 0x2fb9u /* waveform: video waveform option RAW LOG */
 #define Z62_ROW_ID_HIST_PHOTO_RGB 0x2fb7u /* waveform: photo waveform option RGB */
 #define Z62_ROW_ID_HIST_VIDEO_RGB 0x2fb8u /* waveform: video waveform option RGB */
 #define Z62_ROW_ID_ROTATION_ENABLE 0x2fe0u /* portrait: rotation enable row */
@@ -146,7 +148,7 @@
 #define Z62_CFG_KEY_HIST_PHOTO 0x5a620019u /* waveform: photo histogram/waveform mode */
 #define Z62_CFG_KEY_FRAMING_GUIDE 0x5a62001au /* waveform: framing guide mode */
 #define Z62_CFG_KEY_EI 0x5a62001bu /* ei: exposure index step; legacy absolute values normalized by exposure_index */
-#define Z62_CFG_KEY_HIST_VIDEO 0x5a62001cu /* waveform: video histogram/waveform mode */
+#define Z62_CFG_KEY_HIST_VIDEO 0x5a62001cu /* waveform: video histogram/waveform mode; 3=RAW LIN, 4=RAW LOG */
 #define Z62_CFG_KEY_HIST_PANEL 0x5a62001du /* waveform: waveform panel size */
 #define Z62_CFG_KEY_RAW12_ENABLE 0x5a620100u /* raw12: RAW video enable */
 #define Z62_CFG_KEY_RAW12_BIT_DEPTH 0x5a620101u /* raw12: RAW bit depth (legacy/menu compatibility) */

@@ -35,7 +35,7 @@
 #define Z62_CFG_DEFAULT_HIST_PHOTO 0u /* waveform: photo histogram/waveform mode */
 #define Z62_CFG_DEFAULT_FRAMING_GUIDE 0u /* waveform: framing guide mode */
 #define Z62_CFG_DEFAULT_EI_STEP 0u /* ei: exposure index step; legacy absolute values normalized by exposure_index */
-#define Z62_CFG_DEFAULT_HIST_VIDEO 0u /* waveform: video histogram/waveform mode */
+#define Z62_CFG_DEFAULT_HIST_VIDEO 0u /* waveform: video histogram/waveform mode; 3=RAW LIN, 4=RAW LOG */
 #define Z62_CFG_DEFAULT_HIST_PANEL 0u /* waveform: waveform panel size */
 #define Z62_CFG_DEFAULT_RAW12_ENABLE 0u /* raw12: RAW video enable */
 #define Z62_CFG_DEFAULT_RAW12_BIT_DEPTH 0xcu /* raw12: RAW bit depth (legacy/menu compatibility) */
@@ -453,7 +453,7 @@ static inline z62_u32 z62_cfg_set_ei_step(z62_u32 value)
 static inline z62_u32 z62_cfg_valid_hist_video(z62_u32 value)
 {
     (void)value;
-    return (value<=3u) ? 1u : 0u;
+    return (value<=4u) ? 1u : 0u;
 }
 static inline z62_u32 z62_cfg_get_hist_video(void)
 {

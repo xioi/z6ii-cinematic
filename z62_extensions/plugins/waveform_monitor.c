@@ -12,6 +12,7 @@
 #define HISTOGRAM_DISPLAY_WAVE 1u
 #define HISTOGRAM_DISPLAY_RGB 2u
 #define HISTOGRAM_DISPLAY_RAW 3u
+#define HISTOGRAM_DISPLAY_RAW_LOG 4u
 #define GUI_UPDATE_SLOT Z62_HOOK_LIVE_UPDATE
 #define GUI_UPDATE 0x104e9845u
 #define HIST_OBJECT_SLOT Z62_HOOK_HIST_OBJECT
@@ -30,13 +31,14 @@
 #define WAVE_MAX_SAMPLE_ROWS 192u
 #define WAVE_RENDER_COLUMNS 192u
 #define WAVE_LUMA_SAMPLE_COLUMNS 96u
-#define WAVE_LUMA_SAMPLE_ROWS 192u
+#define WAVE_LUMA_SAMPLE_ROWS 64u
 #define WAVE_RGB_SAMPLE_COLUMNS 96u
 #define WAVE_RGB_SAMPLE_ROWS 64u
+#define WAVE_RAW_SAMPLE_COLUMNS 96u
 #define WAVE_RAW_SAMPLE_ROWS 64u
 #define WAVE_CHANNELS 3u
-#define WAVE_DISPLAY_LOW 16u
-#define WAVE_DISPLAY_HIGH 235u
+#define WAVE_DISPLAY_LOW 0u
+#define WAVE_DISPLAY_HIGH 255u
 #define WAVE_RAW_LOW 0u
 #define WAVE_RAW_BLACK 252u
 #define WAVE_RAW_WHITE 4095u
@@ -55,10 +57,12 @@ struct wave_map {
     unsigned char pixel[WAVE_MAX_LEVELS*WAVE_MAX_COLUMNS];
 };
 struct wave_meta {
-    unsigned columns,sample_columns,levels,mode,style;
+    unsigned columns,sample_columns,levels,mode;
 };
 
-static volatile z62_u32 hist_blank_active, hist_updating, hist_in_gui, hist_small;
+static volatile z62_u32 hist_blank_active, hist_updating, hist_small;
+z62_u32 histogram_photo_mode(void);
+z62_u32 histogram_video_mode(void);
 
 #define WAVE_ROOT 0xc1d697dcu
 #define WAVE_MODE WORD(0xc253dab8u)
@@ -71,18 +75,103 @@ static const struct wave_range wave_rgb_range={0u,255u};
 static const struct wave_range wave_raw_range={WAVE_RAW_BLACK,WAVE_RAW_WHITE};
 static struct wave_map wave_maps[2];
 static unsigned char wave_render_map[WAVE_MAX_LEVELS*WAVE_RENDER_COLUMNS];
+static unsigned wave_render_bank=0xffffffffu, wave_render_tick;
 static struct wave_meta wave_meta[2];
 static unsigned wave_bank, wave_tick, wave_lock, wave_enabled, wave_generation;
-static volatile z62_u32 wave_panel_override=0xffffffffu, wave_panel_dirty;
 static struct wave_panel wave_drawn_panel;
-static unsigned wave_drawn_valid;
+static unsigned wave_drawn_valid, wave_drawn_tick, wave_drawn_generation;
 static unsigned wave_x[WAVE_MAX_COLUMNS];
 static unsigned wave_luma_row[WAVE_MAX_SAMPLE_ROWS];
 static unsigned wave_chroma_row[WAVE_MAX_SAMPLE_ROWS];
 static unsigned short wave_luma_lut[256];
 static unsigned short wave_rgb_lut[256];
 static unsigned short wave_raw_lut[4096];
+static unsigned short wave_raw_log_lut[4096];
 static unsigned wave_lut_levels;
+static z62_u32 hist_object(void);
+
+#ifdef Z62_WAVE_DIAG
+static unsigned wave_diag_stage, wave_diag_worker_early;
+static unsigned wave_diag_gui, wave_diag_paint, wave_diag_target;
+static unsigned wave_diag_draw_ok, wave_diag_draw_fail, wave_diag_stock;
+static unsigned wave_diag_worker, wave_diag_sample_ok, wave_diag_sample_fail;
+static unsigned wave_diag_next, wave_diag_write_tick;
+static unsigned wave_diag_frame[12];
+struct wave_diag_report {
+    z62_u32 magic,version,bytes,tick;
+    z62_u32 gui,paint,target,draw_ok,draw_fail,stock;
+    z62_u32 worker,sample_ok,sample_fail,sample_stage,worker_early;
+    z62_u32 enabled,generation,bank,wave_tick,lock,blank;
+    z62_u32 photo_mode,video_mode,wave_mode,page,last_page,scene,lcd,layout;
+    z62_u32 obj,obj28,obj4c,output;
+    z62_u32 frame[12];
+    z62_u32 write_result,close_result,volume,file_index;
+};
+static struct wave_diag_report wave_diag_report;
+
+static z62_u32 wave_diag_exists(const char *path)
+{
+    z62_u32 file[10];
+    for(unsigned i=0;i<10u;++i) file[i]=0;
+    CALL(0x104d67a5u,void,z62_u32 *,const char *)(file,path);
+    z62_u32 result=CALL(0x104d67a9u,z62_u32,z62_u32 *,z62_u32,z62_u32)(file,0,0);
+    if(result!=0x043a0080u) return 0;
+    CALL(0x104d6835u,z62_u32,z62_u32 *)(file);
+    return 1;
+}
+
+static z62_u32 wave_diag_write(int file,const void *buffer,z62_u32 size)
+{
+    z62_u32 actual=0;
+    struct { z62_u32 kind; const void *buffer; z62_u32 capacity; } request={1,buffer,size};
+    CALL(0x1034bdadu,void,void *,z62_u32)((void *)buffer,size);
+    z62_u32 result=CALL(0x105c17e5u,z62_u32,int,void *,z62_u32,z62_u32 *)(file,&request,size,&actual);
+    return result ? result : actual!=size;
+}
+
+static void wave_diag_tick(void)
+{
+    z62_u32 now=CALL(0x106317d5u,z62_u32,void)();
+    if(!now || (wave_diag_write_tick && now-wave_diag_write_tick<5000u)) return;
+    wave_diag_write_tick=now;
+    struct wave_diag_report *r=&wave_diag_report;
+    for(unsigned i=0;i<sizeof(*r)/4u;++i) ((z62_u32 *)r)[i]=0;
+    r->magic=0x31445657u; r->version=1; r->bytes=sizeof(*r); r->tick=now;
+    r->gui=wave_diag_gui; r->paint=wave_diag_paint; r->target=wave_diag_target;
+    r->draw_ok=wave_diag_draw_ok; r->draw_fail=wave_diag_draw_fail; r->stock=wave_diag_stock;
+    r->worker=wave_diag_worker; r->sample_ok=wave_diag_sample_ok;
+    r->sample_fail=wave_diag_sample_fail; r->sample_stage=wave_diag_stage;
+    r->worker_early=wave_diag_worker_early; r->enabled=wave_enabled;
+    r->generation=wave_generation; r->bank=wave_bank; r->wave_tick=wave_tick;
+    r->lock=wave_lock; r->blank=hist_blank_active;
+    r->photo_mode=histogram_photo_mode(); r->video_mode=histogram_video_mode();
+    r->wave_mode=WAVE_MODE; r->page=HIST_BYTE(0xc202bf40u+0x19e);
+    r->last_page=HIST_BYTE(0xc202c2c4u+0x19e); r->scene=HIST_BYTE(0xc181dabdu);
+    r->lcd=WORD(0xc181d3ccu); r->layout=CALL(0x10623dadu,z62_u32,void)();
+    r->obj=hist_object(); r->obj28=r->obj ? WORD(r->obj+0x28u) : 0;
+    r->obj4c=r->obj ? WORD(r->obj+0x4cu) : 0; r->output=WORD(0xc181d3acu);
+    for(unsigned i=0;i<12u;++i) r->frame[i]=wave_diag_frame[i];
+    char path[16]={'B',':','\\','W','V','D','0','0','0','.','B','I','N',0,0,0};
+    for(unsigned attempt=0;attempt<1000u;++attempt,++wave_diag_next) {
+        unsigned index=wave_diag_next%1000u;
+        path[6]=(char)('0'+index/100u); path[7]=(char)('0'+index/10u%10u);
+        path[8]=(char)('0'+index%10u);
+        int file=-1;
+        for(unsigned volume=0;volume<2u && file<0;++volume) {
+            path[0]=(char)(volume ? 'A' : 'B');
+            if(wave_diag_exists(path)) continue;
+            file=CALL(0x105c1897u,int,const char *,z62_u32)(path,0);
+            if(file>=0) r->volume=volume ? 'A' : 'B';
+        }
+        if(file<0) continue;
+        r->file_index=index;
+        r->write_result=wave_diag_write(file,r,sizeof(*r));
+        r->close_result=CALL(0x105c1749u,z62_u32,int)(file);
+        ++wave_diag_next;
+        return;
+    }
+}
+#endif
 
 static unsigned wave_plot_columns(const struct wave_panel *panel)
 {
@@ -140,6 +229,16 @@ static unsigned wave_level(unsigned value,const struct wave_range *range,unsigne
     return (value-range->low)*(levels-1u)/(range->high-range->low);
 }
 
+static unsigned wave_raw_log_level(unsigned value,unsigned levels)
+{
+    if(value<=256u) return 0;
+    if(value>=4095u) return levels-1u;
+    unsigned log=31u-(unsigned)__builtin_clz(value);
+    unsigned mantissa=value-(1u<<log);
+    unsigned level=levels*(log-8u)/4u + levels*mantissa/(4u*(1u<<log));
+    return level>=levels ? levels-1u : level;
+}
+
 static void wave_luts_update(unsigned levels)
 {
     if(levels==wave_lut_levels) return;
@@ -147,8 +246,10 @@ static void wave_luts_update(unsigned levels)
         wave_luma_lut[v]=(unsigned short)wave_level(v,&wave_luma_range,levels);
         wave_rgb_lut[v]=(unsigned short)wave_level(v,&wave_rgb_range,levels);
     }
-    for(unsigned v=0;v<4096u;++v)
+    for(unsigned v=0;v<4096u;++v) {
         wave_raw_lut[v]=(unsigned short)wave_level(v,&wave_raw_range,levels);
+        wave_raw_log_lut[v]=(unsigned short)wave_raw_log_level(v,levels);
+    }
     wave_lut_levels=levels;
 }
 
@@ -157,37 +258,12 @@ static unsigned wave_clip(int value)
     return value<0 ? 0u : value>255 ? 255u : (unsigned)value;
 }
 
-static const struct wave_panel wave_panel_styles[3]={
-    {WAVE_PANEL_X,WAVE_PANEL_Y,WAVE_PANEL_WIDTH,WAVE_PANEL_HEIGHT},
-    {164u,141u,392u,197u},
-    {68u,93u,584u,293u}
+static const struct wave_panel wave_panel_fixed={
+    WAVE_PANEL_X,WAVE_PANEL_Y,WAVE_PANEL_WIDTH,WAVE_PANEL_HEIGHT
 };
 
-static z62_u32 wave_panel_style(void)
-{
-    z62_u32 style=__atomic_load_n(&wave_panel_override,__ATOMIC_ACQUIRE);
-    if(style>2u) style=z62_cfg_get_hist_panel();
-    return style<3u ? style : 0u;
-}
-
-static void wave_panel_cycle(void)
-{
-    z62_u32 next=wave_panel_style()+1u;
-    if(next>=3u) next=0u;
-    __atomic_store_n(&wave_panel_override,next,__ATOMIC_RELEASE);
-    __atomic_store_n(&wave_panel_dirty,1u,__ATOMIC_RELEASE);
-}
-
-static void wave_panel_flush(void)
-{
-    if(!__atomic_load_n(&wave_panel_dirty,__ATOMIC_ACQUIRE)) return;
-    z62_u32 style=__atomic_load_n(&wave_panel_override,__ATOMIC_ACQUIRE);
-    if(z62_cfg_set_hist_panel(style)==Z62_USER_CONFIG_OK)
-        __atomic_store_n(&wave_panel_dirty,0u,__ATOMIC_RELEASE);
-}
-
 #if Z62_RAW12_VIDEO && Z62_WITH_RAW12_HOOK_ONLY && Z62_RAW12_VIDEO_PREVIEW_RING
-static int wave_raw_sample(unsigned char *out,unsigned columns,unsigned levels)
+static int wave_raw_sample(unsigned char *out,unsigned columns,unsigned levels,unsigned log_mode)
 {
     if(!__atomic_load_n(&rv_open,__ATOMIC_ACQUIRE)) return 0;
     if(RH_BYTE(RH_MOVIE_ACTIVE)!=1u) return 0;
@@ -203,6 +279,7 @@ static int wave_raw_sample(unsigned char *out,unsigned columns,unsigned levels)
     if(!frame) return 0;
     unsigned row_bytes=(rv_width*12u)/8u;
     unsigned crop_byte_x=(rv_crop_x*12u)/8u;
+    const unsigned short *lut=log_mode ? wave_raw_log_lut : wave_raw_lut;
     for(unsigned i=0;i<levels*columns;++i) out[i]=0;
     for(unsigned row=0;row<WAVE_RAW_SAMPLE_ROWS;++row) {
         unsigned sy=rv_crop_y+wave_coord(row,WAVE_RAW_SAMPLE_ROWS,rv_height);
@@ -216,17 +293,16 @@ static int wave_raw_sample(unsigned char *out,unsigned columns,unsigned levels)
                 value=(unsigned)((HIST_BYTE(base+1u)>>4)|(HIST_BYTE(base+2u)<<4));
             else
                 value=(unsigned)(HIST_BYTE(base)|((HIST_BYTE(base+1u)&0x0fu)<<8));
-            unsigned level=wave_raw_lut[value];
+            unsigned level=lut[value];
             unsigned char *p=&out[level*columns+x];
             unsigned count=*p&3u;
             if(count<3u) *p=(unsigned char)(count+1u);
         }
     }
     rv_frontend_read(&after);
+    z62_u32 end_frame=__atomic_load_n(&raw12_hook_frames,__ATOMIC_ACQUIRE);
     if(!__atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) ||
-       after.state!=before.state || after.index!=before.index ||
-       after.address!=before.address || after.tail!=before.tail ||
-       __atomic_load_n(&raw12_hook_frames,__ATOMIC_ACQUIRE)!=frame) return 0;
+       end_frame-frame>2u || !rv_preview_matches_within(&after,&before,2u)) return 0;
     return 1;
 }
 #endif
@@ -234,60 +310,72 @@ static int wave_raw_sample(unsigned char *out,unsigned columns,unsigned levels)
 static int wave_sample(unsigned mode,unsigned target,struct wave_meta *meta)
 {
     struct wave_panel panel=wave_panel_current();
-    unsigned style=wave_panel_style();
     unsigned columns=wave_plot_columns(&panel);
     unsigned levels=wave_plot_levels(&panel);
     unsigned requested=mode;
     meta->columns=columns;
     meta->levels=levels;
-    meta->style=style;
     meta->mode=requested;
     meta->sample_columns=columns;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=1;
+#endif
     wave_luts_update(levels);
     unsigned char *out=wave_maps[target].pixel;
-    if(mode==HISTOGRAM_DISPLAY_RAW) {
+    if(mode>=HISTOGRAM_DISPLAY_RAW) {
 #if Z62_RAW12_VIDEO && Z62_WITH_RAW12_HOOK_ONLY && Z62_RAW12_VIDEO_PREVIEW_RING
-        if(__atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) && RH_BYTE(RH_MOVIE_ACTIVE)==1u)
-            return wave_raw_sample(out,columns,levels);
+        if(__atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) && RH_BYTE(RH_MOVIE_ACTIVE)==1u) {
+            meta->sample_columns=columns<WAVE_RAW_SAMPLE_COLUMNS ? columns : WAVE_RAW_SAMPLE_COLUMNS;
+            return wave_raw_sample(out,meta->sample_columns,levels,mode==HISTOGRAM_DISPLAY_RAW_LOG);
+        }
 #endif
         mode=HISTOGRAM_DISPLAY_WAVE;
     }
     int rgb=mode==HISTOGRAM_DISPLAY_RGB;
-    unsigned sample_columns,sample_rows;
-    if(rgb) {
-        sample_columns=96u;
-        sample_rows=columns>=576u ? 64u : 96u;
-    } else if(columns>=576u) {
-        sample_columns=144u;
-        sample_rows=192u;
-    } else if(columns>=384u) {
-        sample_columns=128u;
-        sample_rows=192u;
-    } else {
-        sample_columns=columns;
-        sample_rows=192u;
-    }
+    unsigned sample_columns=rgb ? WAVE_RGB_SAMPLE_COLUMNS : columns;
+    unsigned sample_rows=rgb ? WAVE_RGB_SAMPLE_ROWS : WAVE_LUMA_SAMPLE_ROWS;
     if(sample_columns>columns) sample_columns=columns;
     if(sample_rows>WAVE_MAX_SAMPLE_ROWS) sample_rows=WAVE_MAX_SAMPLE_ROWS;
     meta->sample_columns=sample_columns;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=10;
+#endif
     unsigned holder=WAVE_ROOT+0x714, frame=WORD(holder);
     if (!frame) {
         holder=WAVE_ROOT+0x718;
         frame=WORD(holder);
     }
     if (!frame) return 0;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=11;
+#endif
     unsigned offset=frame-(WAVE_ROOT+0xf8);
     if (offset>=8*0x88 || offset%0x88) return 0;
     unsigned s[8];
     for (unsigned i=0;i<8;++i) s[i]=WORD(frame+4*i);
     unsigned callback=WORD(frame+0x84);
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=12;
+    wave_diag_frame[0]=holder; wave_diag_frame[1]=frame;
+    for(unsigned i=0;i<8u;++i) wave_diag_frame[2u+i]=s[i];
+    wave_diag_frame[10]=callback; wave_diag_frame[11]=frame+0x84u;
+#endif
     if (s[0]!=1 || (s[1]&65535)!=2 || !(callback&1) || callback<0x10020000u || callback>=0x12000000u) return 0;
     unsigned pitch=s[1]>>16,frame_rows=s[3]&65535,width=s[3]>>16,height=s[4]&65535;
     unsigned left=s[4]>>16,top=s[5]&65535,y=s[6],uv=s[7];
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=13;
+#endif
     if (!width || !height || pitch>4096 || frame_rows>4096 ||
         left+width>(s[2]>>16) || left+width>pitch || top+height>frame_rows ||
         uv<=y || uv-y<pitch*frame_rows) return 0;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=14;
+#endif
     if (!wave_span(y,pitch*frame_rows)) return 0;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=15;
+#endif
     if (rgb && ((pitch&1u) || (frame_rows&1u) || !wave_span(uv,(pitch*frame_rows)/2u))) return 0;
     for (unsigned x=0;x<sample_columns;++x)
         wave_x[x]=left+wave_coord(x,sample_columns,width);
@@ -296,21 +384,27 @@ static int wave_sample(unsigned mode,unsigned target,struct wave_meta *meta)
         wave_luma_row[row]=sy*pitch;
         wave_chroma_row[row]=(sy>>1)*pitch;
     }
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=20;
+#endif
     if (!wave_stable(holder,frame,s,callback)) return 0;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=30;
+#endif
     for (unsigned i=0;i<levels*sample_columns;++i) out[i]=0;
-    if (rgb) {
-        for (unsigned x=0;x<sample_columns;++x) {
-            if (WORD(holder)!=frame) return 0;
-            unsigned sx=wave_x[x], sx2=sx&~1u;
-            for (unsigned row=0;row<sample_rows;++row) {
-                int yv=HIST_BYTE(y+wave_luma_row[row]+sx);
-                unsigned chroma=uv+wave_chroma_row[row]+sx2;
+    for (unsigned row=0;row<sample_rows;++row) {
+        if ((row&15u)==0u && WORD(holder)!=frame) return 0;
+        unsigned luma_base=y+wave_luma_row[row];
+        if (rgb) {
+            unsigned chroma_base=uv+wave_chroma_row[row];
+            for (unsigned x=0;x<sample_columns;++x) {
+                unsigned sx=wave_x[x], sx2=sx&~1u;
+                int yv=HIST_BYTE(luma_base+sx);
+                unsigned chroma=chroma_base+sx2;
                 int u=HIST_BYTE(chroma)-128, v=HIST_BYTE(chroma+1u)-128;
-                int luma=yv-16;
-                if(luma<0) luma=0;
-                unsigned rv=(unsigned)wave_clip((298*luma+409*v+128)>>8);
-                unsigned gv=(unsigned)wave_clip((298*luma-100*u-208*v+128)>>8);
-                unsigned bv=(unsigned)wave_clip((298*luma+516*u+128)>>8);
+                unsigned rv=(unsigned)wave_clip((256*yv+359*v+128)>>8);
+                unsigned gv=(unsigned)wave_clip((256*yv-88*u-183*v+128)>>8);
+                unsigned bv=(unsigned)wave_clip((256*yv+454*u+128)>>8);
                 unsigned lr=wave_rgb_lut[rv],lg=wave_rgb_lut[gv],lb=wave_rgb_lut[bv];
                 unsigned char *pr=&out[lr*sample_columns+x];
                 if((*pr&3u)<3u) *pr=(unsigned char)(*pr+1u);
@@ -319,20 +413,22 @@ static int wave_sample(unsigned mode,unsigned target,struct wave_meta *meta)
                 unsigned char *pb=&out[lb*sample_columns+x];
                 if(((*pb>>4)&3u)<3u) *pb=(unsigned char)(*pb+16u);
             }
-        }
-    } else {
-        for (unsigned x=0;x<sample_columns;++x) {
-            if (WORD(holder)!=frame) return 0;
-            unsigned sx=wave_x[x];
-            for (unsigned row=0;row<sample_rows;++row) {
-                unsigned yv=HIST_BYTE(y+wave_luma_row[row]+sx);
+        } else {
+            for (unsigned x=0;x<sample_columns;++x) {
+                unsigned yv=HIST_BYTE(luma_base+wave_x[x]);
                 unsigned level=wave_luma_lut[yv];
                 unsigned char *p=&out[level*sample_columns+x];
                 if((*p&3u)<3u) *p=(unsigned char)(*p+1u);
             }
         }
     }
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=40;
+#endif
     if (!wave_stable(holder,frame,s,callback)) return 0;
+#ifdef Z62_WAVE_DIAG
+    wave_diag_stage=100;
+#endif
     return 1;
 }
 
@@ -340,19 +436,54 @@ static int hist_lcd_page(void);
 
 z62_u32 histogram_sample_worker(void)
 {
-    wave_panel_flush();
-    unsigned session=__atomic_load_n(&wave_enabled,__ATOMIC_ACQUIRE);
-    if (!wave_mode_matches(session) || !hist_lcd_page()) return 50;
-    unsigned now=CALL(0x106317d5u,z62_u32,void)();
-    if (!now) return 10;
-    if (session==wave_generation && wave_tick && now-wave_tick<100) return 100-(now-wave_tick);
+#ifdef Z62_WAVE_RECORD_PAUSE
+    if(HIST_BYTE(0xc18117a8u)==1u) return 100;
+#endif
     unsigned shooting=WAVE_MODE;
     unsigned display=shooting==0u ? histogram_photo_mode() :
                      shooting==1u ? histogram_video_mode() : HISTOGRAM_DISPLAY_HIST;
+#ifdef Z62_WAVE_DIAG
+    ++wave_diag_worker;
+    wave_diag_worker_early=0;
+    wave_diag_tick();
+#endif
+    unsigned session=__atomic_load_n(&wave_enabled,__ATOMIC_ACQUIRE);
+    if (!wave_mode_matches(session) || !hist_lcd_page()) {
+#ifdef Z62_WAVE_DIAG
+        wave_diag_worker_early=1;
+#endif
+        return 50;
+    }
+    unsigned now=CALL(0x106317d5u,z62_u32,void)();
+    if (!now) {
+#ifdef Z62_WAVE_DIAG
+        wave_diag_worker_early=2;
+#endif
+        return 10;
+    }
+    if (session==wave_generation && wave_tick && now-wave_tick<100) {
+#ifdef Z62_WAVE_DIAG
+        wave_diag_worker_early=3;
+#endif
+        return 100-(now-wave_tick);
+    }
     unsigned target=wave_bank^1u;
     struct wave_meta sampled;
-    if (!wave_sample(display,target,&sampled)) return 2;
-    if (__atomic_exchange_n(&wave_lock,1,__ATOMIC_ACQUIRE)) return 2;
+    int sampled_ok=wave_sample(display,target,&sampled);
+#ifdef Z62_WAVE_DIAG
+    if(sampled_ok) ++wave_diag_sample_ok;
+    else {
+        ++wave_diag_sample_fail;
+        wave_diag_worker_early=4;
+    }
+#endif
+    if (!sampled_ok) return 20;
+    if (__atomic_exchange_n(&wave_lock,1,__ATOMIC_ACQUIRE)) {
+#ifdef Z62_WAVE_DIAG
+        wave_diag_worker_early=5;
+#endif
+        return 5;
+    }
     if (__atomic_load_n(&wave_enabled,__ATOMIC_ACQUIRE)==session && wave_mode_matches(session) &&
         hist_lcd_page()) {
         wave_meta[target]=sampled;
@@ -362,33 +493,6 @@ z62_u32 histogram_sample_worker(void)
     }
     __atomic_store_n(&wave_lock,0,__ATOMIC_RELEASE);
     return 100;
-}
-
-static int wave_ready(void)
-{
-#if !Z62_WITH_MODULE_CONFIG
-    histogram_sample_worker();
-#endif
-    unsigned now=CALL(0x106317d5u,z62_u32,void)();
-    if (!now) return 0;
-    struct wave_panel panel=wave_panel_current();
-    unsigned shooting=WAVE_MODE;
-    unsigned mode=shooting==0u ? histogram_photo_mode() :
-                 shooting==1u ? histogram_video_mode() : HISTOGRAM_DISPLAY_HIST;
-    unsigned style=wave_panel_style();
-    unsigned columns=wave_plot_columns(&panel), levels=wave_plot_levels(&panel);
-    if (__atomic_exchange_n(&wave_lock,1,__ATOMIC_ACQUIRE)) return 0;
-    int ready=wave_mode_matches(wave_generation) &&
-              wave_generation==__atomic_load_n(&wave_enabled,__ATOMIC_ACQUIRE) &&
-              wave_tick && now-wave_tick<=400;
-    if (ready) {
-        const struct wave_meta *meta=&wave_meta[wave_bank];
-        if (meta->style!=style || meta->mode!=mode ||
-            meta->columns!=columns || meta->levels!=levels)
-            ready=0;
-    }
-    __atomic_store_n(&wave_lock,0,__ATOMIC_RELEASE);
-    return ready;
 }
 
 z62_u32 histogram_photo_mode(void)
@@ -409,7 +513,7 @@ z62_u32 histogram_set_photo_mode(z62_u32 mode)
 
 z62_u32 histogram_set_video_mode(z62_u32 mode)
 {
-    if(mode>HISTOGRAM_DISPLAY_RAW) return 1u;
+    if(mode>HISTOGRAM_DISPLAY_RAW_LOG) return 1u;
     return z62_cfg_set_hist_video(mode)==Z62_USER_CONFIG_OK ? 0u : 1u;
 }
 
@@ -460,7 +564,7 @@ static const z62_u32 wave_rgb_stored[64]={
 
 static struct wave_panel wave_panel_current(void)
 {
-    return wave_panel_styles[wave_panel_style()];
+    return wave_panel_fixed;
 }
 
 static void wave_vertical_fill(unsigned char *map,unsigned levels,unsigned columns,
@@ -574,7 +678,7 @@ static const unsigned char wave_dens[193]={
 };
 
 static void wave_draw_panel(const struct wave_panel *panel,const struct wave_meta *meta,
-                            const struct wave_map *map)
+                            const struct wave_map *map,unsigned bank,unsigned tick)
 {
     if(panel->w<8u || panel->h<8u) return;
     wave_panel_tile(panel,0u,0u,panel->w,panel->h,0x2d9);
@@ -595,11 +699,15 @@ static void wave_draw_panel(const struct wave_panel *panel,const struct wave_met
     int rgb=meta->mode==HISTOGRAM_DISPLAY_RGB;
     const unsigned char *pixels=map->pixel;
     if(sample_columns<=WAVE_RENDER_COLUMNS && levels*sample_columns<=sizeof(wave_render_map)) {
-        unsigned bytes=levels*sample_columns;
-        for(unsigned i=0;i<bytes;++i) wave_render_map[i]=pixels[i];
-        unsigned channels=rgb ? 3u : 1u;
-        unsigned max_gap=rgb ? (levels>=288u?2u:1u) : (levels>=192u?2u:1u);
-        wave_vertical_fill(wave_render_map,levels,sample_columns,channels,max_gap);
+        if(wave_render_bank!=bank || wave_render_tick!=tick) {
+            unsigned bytes=levels*sample_columns;
+            for(unsigned i=0;i<bytes;++i) wave_render_map[i]=pixels[i];
+            unsigned channels=rgb ? 3u : 1u;
+            unsigned max_gap=rgb ? (levels>=288u?2u:1u) : (levels>=192u?2u:1u);
+            wave_vertical_fill(wave_render_map,levels,sample_columns,channels,max_gap);
+            wave_render_bank=bank;
+            wave_render_tick=tick;
+        }
         pixels=wave_render_map;
     }
     z62_u32 *fb=0;
@@ -692,7 +800,7 @@ static void wave_clear_drawn(void)
     wave_drawn_valid=0;
 }
 
-static void wave_draw(void)
+static int wave_draw(void)
 {
     struct wave_panel panel=wave_panel_current();
     if(wave_drawn_valid && (panel.x!=wave_drawn_panel.x || panel.y!=wave_drawn_panel.y ||
@@ -703,82 +811,137 @@ static void wave_draw(void)
     unsigned shooting=WAVE_MODE;
     unsigned mode=shooting==0u ? histogram_photo_mode() :
                  shooting==1u ? histogram_video_mode() : HISTOGRAM_DISPLAY_HIST;
-    unsigned style=wave_panel_style();
     unsigned columns=wave_plot_columns(&panel), levels=wave_plot_levels(&panel);
     unsigned now=CALL(0x106317d5u,z62_u32,void)();
-    if(!now) return;
-    if(__atomic_exchange_n(&wave_lock,1,__ATOMIC_ACQUIRE)) return;
+    if(!now) return 0;
+    if(__atomic_exchange_n(&wave_lock,1,__ATOMIC_ACQUIRE)) return 0;
     const struct wave_meta *meta=&wave_meta[wave_bank];
     if(!wave_mode_matches(wave_generation) ||
        wave_generation!=__atomic_load_n(&wave_enabled,__ATOMIC_ACQUIRE) ||
        !wave_tick || now-wave_tick>400 ||
-       meta->style!=style || meta->mode!=mode ||
+       meta->mode!=mode ||
        meta->columns!=columns || meta->levels!=levels) {
         __atomic_store_n(&wave_lock,0,__ATOMIC_RELEASE);
-        return;
+        return 0;
     }
-    wave_draw_panel(&panel,meta,&wave_maps[wave_bank]);
+    unsigned bank=wave_bank, tick=wave_tick;
+    if(wave_drawn_valid && wave_drawn_tick==tick && wave_drawn_generation==wave_generation) {
+        __atomic_store_n(&wave_lock,0,__ATOMIC_RELEASE);
+        return 1;
+    }
+    wave_draw_panel(&panel,meta,&wave_maps[bank],bank,tick);
     __atomic_store_n(&wave_lock,0,__ATOMIC_RELEASE);
     wave_drawn_panel=panel;
+    wave_drawn_tick=tick;
+    wave_drawn_generation=wave_generation;
     wave_drawn_valid=1;
+    return 1;
+}
+
+static z62_u32 hist_object(void)
+{
+    z62_u32 obj=WORD(HIST_OBJECT_SLOT);
+    if (obj<0xc1800000u || obj>0xcfffffb0u || (obj&3u)) return 0;
+    return obj;
+}
+
+static int hist_wave_target(z62_u32 obj)
+{
+#ifdef Z62_WAVE_RECORD_PAUSE
+    if(HIST_BYTE(0xc18117a8u)==1u) return 0;
+#endif
+    return hist_blank_active && obj && obj==hist_object() && WAVE_MODE<=1u &&
+           HIST_BYTE(0xc181dabdu)==0 && (WORD(0xc181d3ccu)&1u) &&
+           HIST_BYTE(0xc202bf40u+0x19e)==2 &&
+           WORD(0xc181d3acu) && CALL(0x10623dadu,z62_u32,void)()==0;
 }
 
 static z62_u32 hist_panel_paint(z62_u32 obj,z62_u32 next,z62_u32 c,z62_u32 d)
 {
-    int clear=hist_blank_active && obj==WORD(HIST_OBJECT_SLOT) && !WORD(obj+0x28) && hist_lcd_page();
-    z62_u32 result=CALL(HIST_STOCK_PAINT,z62_u32,z62_u32,z62_u32,z62_u32,z62_u32)(obj,next,c,d);
-    if (!clear) return result;
-    if (hist_in_gui!=obj || obj!=WORD(HIST_OBJECT_SLOT) || !hist_lcd_page() || hist_small) return result;
-    if (!WORD(0xc181d3acu) || CALL(0x10623dadu,z62_u32,void)()!=0) return result;
-    const unsigned short *size=CALL(0x1063839bu,const unsigned short *,z62_u32)(0);
-    if (!size || size[0]!=720 || size[1]!=480) return result;
-    if (WORD(HIST_ORIGIN)!=HIST_XY(HIST_X,HIST_Y) || WORD(HIST_CORNER)!=HIST_FULL) return result;
-    if (!wave_ready() || !hist_lcd_page()) return result;
-    wave_draw();
-    z62_u32 expected=HIST_FULL;
-    if (hist_lcd_page() && __atomic_compare_exchange_n(&WORD(HIST_CORNER),&expected,HIST_SMALL,0,
-                                                      __ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) {
-        hist_small=1;
+#ifdef Z62_WAVE_DIAG
+    ++wave_diag_paint;
+#endif
+    if (!hist_wave_target(obj)) {
+#ifdef Z62_WAVE_DIAG
+        ++wave_diag_stock;
+#endif
+        return CALL(HIST_STOCK_PAINT,z62_u32,z62_u32,z62_u32,z62_u32,z62_u32)(obj,next,c,d);
     }
-    return result;
+#ifdef Z62_WAVE_DIAG
+    ++wave_diag_target;
+#endif
+    if (WORD(obj+0x28u)) return 1u;
+#if !Z62_WITH_MODULE_CONFIG
+    histogram_sample_worker();
+#endif
+    if (!wave_draw()) {
+#ifdef Z62_WAVE_DIAG
+        ++wave_diag_draw_fail;
+#endif
+        wave_panel_tile(&wave_panel_fixed,0u,0u,wave_panel_fixed.w,wave_panel_fixed.h,0x2ed);
+        CALL(0x1063acc1u,void,z62_u32)(0);
+        wave_drawn_valid=0;
+    }
+#ifdef Z62_WAVE_DIAG
+    else ++wave_diag_draw_ok;
+#endif
+    return 1u;
 }
 
-static z62_u32 hist_select_painter(z62_u32 blank)
+static void hist_install_painter(z62_u32 obj,int custom)
 {
-    z62_u32 obj=WORD(HIST_OBJECT_SLOT);
-    if (obj<0xc1800000u || obj>0xcfffffb0u || (obj&3u)) return 0;
-    z62_u32 expected=blank ? HIST_STOCK_PAINT : (z62_u32)hist_panel_paint;
-    z62_u32 desired=blank ? (z62_u32)hist_panel_paint : HIST_STOCK_PAINT;
-    int swapped=__atomic_compare_exchange_n(&WORD(obj+0x4c),&expected,desired,0,
-                                            __ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
-    return blank && (swapped || expected==desired) ? obj : 0;
+    if (!obj) return;
+    if (custom) {
+        __atomic_store_n(&WORD(obj+0x4c),(z62_u32)hist_panel_paint,__ATOMIC_RELEASE);
+    } else {
+        z62_u32 expected=(z62_u32)hist_panel_paint;
+        __atomic_compare_exchange_n(&WORD(obj+0x4c),&expected,HIST_STOCK_PAINT,0,
+                                    __ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+    }
+}
+
+static void hist_layout_update(z62_u32 obj)
+{
+    if(hist_blank_active && obj && hist_wave_target(obj)) {
+        if(WORD(HIST_ORIGIN)==HIST_XY(HIST_X,HIST_Y)) {
+            z62_u32 expected=HIST_FULL;
+            if(__atomic_compare_exchange_n(&WORD(HIST_CORNER),&expected,HIST_SMALL,0,
+                                           __ATOMIC_ACQ_REL,__ATOMIC_RELAXED))
+                hist_small=1;
+        }
+        return;
+    }
+    if(hist_small) {
+        z62_u32 expected=HIST_SMALL;
+        __atomic_compare_exchange_n(&WORD(HIST_CORNER),&expected,HIST_FULL,0,
+                                    __ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        hist_small=0;
+    }
 }
 
 static z62_u32 hist_gui_update(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 {
+#ifdef Z62_WAVE_DIAG
+    ++wave_diag_gui;
+#endif
     z62_u32 (*original)(z62_u32, z62_u32, z62_u32, z62_u32) =
         CALL(GUI_UPDATE, z62_u32, z62_u32, z62_u32, z62_u32, z62_u32);
     if (__atomic_exchange_n(&hist_updating, 1u, __ATOMIC_ACQUIRE)) return original(a,b,c,d);
     unsigned display=WAVE_MODE==0u ? histogram_photo_mode() :
                         WAVE_MODE==1u ? histogram_video_mode() : HISTOGRAM_DISPLAY_HIST;
     hist_blank_active=display!=HISTOGRAM_DISPLAY_HIST;
-    if(!hist_blank_active || !hist_lcd_page()) wave_clear_drawn();
-    z62_u32 obj=hist_select_painter(hist_blank_active && hist_lcd_page());
+    if(!hist_blank_active) wave_clear_drawn();
+    z62_u32 obj=hist_object();
+    hist_install_painter(obj,hist_blank_active);
     unsigned session=__atomic_load_n(&wave_enabled,__ATOMIC_RELAXED);
     unsigned mode=WAVE_MODE;
-    unsigned state=obj && mode<=1u ? 1u+2u*mode : 0u;
+    unsigned state=obj && hist_blank_active && mode<=1u ? 1u+2u*mode : 0u;
     if ((session&3u)!=state)
         __atomic_store_n(&wave_enabled,((session&~3u)+4u)|state,__ATOMIC_RELEASE);
-    hist_in_gui=obj;
+    hist_layout_update(obj);
     z62_u32 result=original(a,b,c,d);
-    hist_in_gui=0;
-    if (hist_small) {
-        z62_u32 expected=HIST_SMALL;
-        __atomic_compare_exchange_n(&WORD(HIST_CORNER),&expected,HIST_FULL,0,
-                                    __ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
-        hist_small=0;
-    }
-    hist_select_painter(hist_blank_active && hist_lcd_page());
+    hist_install_painter(obj,hist_blank_active);
+    hist_layout_update(obj);
 #if Z62_WITH_OPENGATE && Z62_RAW12_VIDEO && Z62_WITH_RAW12_HOOK_ONLY
     og_frame_border_update();
 #endif
@@ -790,76 +953,6 @@ static z62_u32 hist_gui_update(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
     return result;
 }
 
-#ifndef TOUCH_SLOT
-#define TOUCH_SLOT Z62_HOOK_TOUCH
-#endif
-#ifndef TOUCH_STOCK
-#define TOUCH_STOCK 0x1054036du
-#endif
-#define WAVE_TOUCH_W 1024u
-#define WAVE_TOUCH_H 682u
-#define WAVE_TOUCH_KIND 9u
-#define WAVE_TOUCH_POINT 0x12u
-static unsigned wave_touch_active, wave_touch_tick;
-
-static int waveform_touch_consume(const z62_u32 *event)
-{
-    if(!event || !hist_blank_active || !hist_lcd_page()) return 0;
-#if Z62_WITH_PORTRAIT
-    if(rotation_enabled() && is_portrait(orientation_read())) return 0;
-#endif
-    const unsigned char *bytes=(const unsigned char *)event;
-    unsigned kind=bytes[WAVE_TOUCH_KIND];
-    unsigned now=CALL(0x106317d5u,z62_u32,void)();
-    if(wave_touch_active) {
-        if(!kind) {
-            wave_touch_active=0;
-            return 1;
-        }
-        if(now && wave_touch_tick && now-wave_touch_tick>500u) {
-            wave_touch_active=0;
-        } else {
-            wave_touch_tick=now;
-            return 1;
-        }
-    }
-    if(!kind || kind>=9u) return 0;
-    short px=*(const short *)(bytes+WAVE_TOUCH_POINT);
-    short py=*(const short *)(bytes+WAVE_TOUCH_POINT+2u);
-    if(px<0 || py<0) return 0;
-    int lx=(px*720+WAVE_TOUCH_W/2)/WAVE_TOUCH_W;
-    int ly=(py*480+WAVE_TOUCH_H/2)/WAVE_TOUCH_H;
-    struct wave_panel panel=wave_panel_current();
-    if(lx<(int)panel.x || lx>=(int)(panel.x+panel.w) ||
-       ly<(int)panel.y || ly>=(int)(panel.y+panel.h)) return 0;
-    wave_panel_cycle();
-    wave_touch_active=1;
-    wave_touch_tick=now;
-    return 1;
-}
-
-#ifndef Z62_WITH_WAVEFORM
-#define Z62_WITH_WAVEFORM 1
-#endif
-
-static void (*wave_touch_original)(const z62_u32 *);
-static void wave_touch_wrapper(const z62_u32 *event)
-{
-    if(!wave_touch_original) return;
-    if(event && waveform_touch_consume(event)) {
-        union { z62_u32 words[0x3c/4]; short points[0x3c/2]; } local;
-        for(unsigned i=0;i<0x3cu/4u;++i) local.words[i]=event[i];
-        static const unsigned char offsets[]={0x12,0x1a,0x28,0x2c,0x30,0x34};
-        for(unsigned i=0;i<sizeof(offsets)/sizeof(offsets[0]);++i) {
-            short *point=local.points+offsets[i]/2u;
-            point[0]=point[1]=-4;
-        }
-        wave_touch_original(local.words);
-        return;
-    }
-    wave_touch_original(event);
-}
-
 z62_u32 histogram_monitor_ready(void)
 {
     return WORD(GUI_UPDATE_SLOT)==GUI_UPDATE;
@@ -869,11 +962,6 @@ void histogram_monitor_install(void)
 {
     __asm__ volatile("dmb sy" ::: "memory");
     WORD(GUI_UPDATE_SLOT)=(z62_u32)hist_gui_update;
-    if(!wave_touch_original && WORD(TOUCH_SLOT)==TOUCH_STOCK) {
-        wave_touch_original=(void (*)(const z62_u32 *))TOUCH_STOCK;
-        __asm__ volatile("dmb sy" ::: "memory");
-        WORD(TOUCH_SLOT)=(z62_u32)wave_touch_wrapper;
-    }
 }
 
 Z62_PLUGIN_INSTALL(waveform)

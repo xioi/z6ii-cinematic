@@ -20,7 +20,7 @@
 #if Z62_RAW12_VIDEO
 #include "exposure_index.h"
 #endif
-#if Z62_WITH_LOADED_INDICATOR
+#if Z62_WITH_LOADED_INDICATOR || Z62_WITH_WAVEFORM
 #include "info_page.h"
 #endif
 #if Z62_RAW12_VIDEO && Z62_WITH_MODULE_CONFIG
@@ -362,6 +362,7 @@ z62_u32 histogram_sample_worker(void);
 #define MODULE_CONFIG_HIST_OPT_HIST_SLOT Z62_TEXT_SLOT_HIST_HIST
 #define MODULE_CONFIG_HIST_OPT_WAVE_SLOT Z62_TEXT_SLOT_HIST_WAVE
 #define MODULE_CONFIG_HIST_OPT_RAW_SLOT Z62_TEXT_SLOT_HIST_RAW
+#define MODULE_CONFIG_HIST_OPT_RAW_LOG_SLOT Z62_NATIVE_TEXT_HIST_RAW_LOG
 #define MODULE_CONFIG_HIST_OPT_RGB_SLOT Z62_TEXT_SLOT_HIST_RGB
 #define MODULE_CONFIG_HIST_PHOTO_LABEL_SLOT Z62_TEXT_SLOT_HIST_PHOTO_LABEL
 #define MODULE_CONFIG_HIST_PHOTO_VALUE_SLOT Z62_TEXT_SLOT_HIST_PHOTO_VALUE
@@ -390,7 +391,8 @@ static z62_u32 module_config_movie_events[MODULE_CONFIG_MOVIE_EVENTS][4];
 
 static const char *module_config_hist_text(z62_u32 mode)
 {
-    return mode==3u ? "RAW" : mode==2u ? "RGB" : mode==1u ? "WAVE" : "HIST";
+    return mode==4u ? "LOG" : mode==3u ? "LIN" :
+           mode==2u ? "RGB" : mode==1u ? "WAVE" : "HIST";
 }
 
 static z62_u32 module_config_menu_parent(z62_u32 page_id,z62_u32 header)
@@ -447,6 +449,8 @@ static z62_u32 module_config_hist_video_rgb(z62_u32 a,z62_u32 b,z62_u32 c,z62_u3
 { (void)a;(void)b;(void)c;(void)d;return module_config_hist_apply_video(2u); }
 static z62_u32 module_config_hist_video_raw(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
 { (void)a;(void)b;(void)c;(void)d;return module_config_hist_apply_video(3u); }
+static z62_u32 module_config_hist_video_raw_log(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
+{ (void)a;(void)b;(void)c;(void)d;return module_config_hist_apply_video(4u); }
 
 static const struct z62_native_menu_item module_config_hist_photo_items[]={
     {MODULE_CONFIG_HIST_OPT_HIST_SLOT,Z62_ROW_ID_HIST_OPT_HIST,module_config_hist_photo_hist,0u},
@@ -457,7 +461,8 @@ static const struct z62_native_menu_item module_config_hist_video_items[]={
     {MODULE_CONFIG_HIST_OPT_HIST_SLOT,Z62_ROW_ID_HIST_VIDEO_HIST,module_config_hist_video_hist,0u},
     {MODULE_CONFIG_HIST_OPT_WAVE_SLOT,Z62_ROW_ID_HIST_VIDEO_WAVE,module_config_hist_video_wave,0u},
     {MODULE_CONFIG_HIST_OPT_RGB_SLOT,Z62_ROW_ID_HIST_VIDEO_RGB,module_config_hist_video_rgb,0u},
-    {MODULE_CONFIG_HIST_OPT_RAW_SLOT,Z62_ROW_ID_HIST_VIDEO_RAW,module_config_hist_video_raw,0u}
+    {MODULE_CONFIG_HIST_OPT_RAW_SLOT,Z62_ROW_ID_HIST_VIDEO_RAW,module_config_hist_video_raw,0u},
+    {MODULE_CONFIG_HIST_OPT_RAW_LOG_SLOT,Z62_ROW_ID_HIST_VIDEO_RAW_LOG,module_config_hist_video_raw_log,0u}
 };
 
 static z62_u32 module_config_open_hist_photo(z62_u32 a,z62_u32 b,z62_u32 c,z62_u32 d)
@@ -678,11 +683,15 @@ static void module_config_worker(void *ignored)
             module_config_ei_ready=1;
 #endif
 #if Z62_WITH_WAVEFORM
+            if(!module_config_hist_ready && z62_info_locale_ensure()) {
+                MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
+                continue;
+            }
             if(!module_config_hist_ready) {
                 z62_menu_dynamic_label("HIST",MODULE_CONFIG_HIST_OPT_HIST_SLOT,0u);
                 z62_menu_dynamic_label("WAVE",MODULE_CONFIG_HIST_OPT_WAVE_SLOT,0u);
                 z62_menu_dynamic_label("RGB",MODULE_CONFIG_HIST_OPT_RGB_SLOT,0u);
-                z62_menu_dynamic_label("RAW",MODULE_CONFIG_HIST_OPT_RAW_SLOT,0u);
+                z62_menu_dynamic_label("RAW LIN(REC)",MODULE_CONFIG_HIST_OPT_RAW_SLOT,0u);
                 z62_menu_dynamic_label("Histogram display",MODULE_CONFIG_HIST_PHOTO_LABEL_SLOT,0u);
                 z62_menu_dynamic_label("Histogram display",MODULE_CONFIG_HIST_VIDEO_LABEL_SLOT,0u);
             }
@@ -690,7 +699,7 @@ static void module_config_worker(void *ignored)
                (z62_native_menu_prepare(&module_config_hist_photo_page,0,
                                         module_config_hist_photo_items,3) ||
                 z62_native_menu_prepare(&module_config_hist_video_page,0,
-                                        module_config_hist_video_items,4))) {
+                                        module_config_hist_video_items,5))) {
                 MODULE_CONFIG_CALL(0x103dec95u,void,z62_u32)(10u);
                 continue;
             }

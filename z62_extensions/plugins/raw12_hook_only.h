@@ -738,8 +738,7 @@ static void raw12_hook_worker(void *ignored)
 #endif
         z62_u32 delay=10;
 #if Z62_RAW12_VIDEO
-        if(rv_open && (raw12_single_fps_numerator>=50u || raw12_single_fps_numerator==60000u))
-            delay=(__atomic_load_n(&raw12_hook_frames,__ATOMIC_RELAXED)!=rv_last_frame) ? 0u : 1u;
+        if(rv_open) delay=1;
 #endif
         if(delay) RH_CALL(0x103dec95,void,z62_u32)(delay);
     }

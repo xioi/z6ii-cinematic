@@ -7,12 +7,12 @@
 ## 开启和恢复
 
 1. 安装[全功能模块](../README.md#第三步安装全功能模块)。已安装相同加载器的相机只需更新卡根目录的 `Z62APP.BIN`。
-2. 照片模式打开 **MENU → 照片拍摄菜单 → Histogram display**，进入二级菜单选择 **HIST**、**WAVE** 或 **RGB** 并按 **OK**；视频模式打开 **MENU → 视频拍摄菜单 → Histogram display**，选择 **HIST**、**WAVE**、**RGB** 或 **RAW** 并按 **OK**。一级行会显示当前值（`HIST` / `WAVE` / `RGB` / `RAW`）。
+2. 照片模式打开 **MENU → 照片拍摄菜单 → Histogram display**，进入二级菜单选择 **HIST**、**WAVE** 或 **RGB** 并按 **OK**；视频模式打开 **MENU → 视频拍摄菜单 → Histogram display**，选择 **HIST**、**WAVE**、**RGB**、**RAW LIN(REC)** 或 **RAW LOG(REC)** 并按 **OK**。一级行会显示当前值，其中两种 RAW 模式分别简写为 `LIN` 和 `LOG`，避免占用过多行宽。
 3. 返回拍摄画面，按 **DISP** 切到原厂直方图所在的页面。照片与视频的设置分开记录，切换模式不会覆盖另一种模式的选项。
 
-视频菜单的 **RAW** 会在 RAW 视频录制期间从 RAW 12bit 源采样波形：数据范围为 0–4095，黑电平约 252、白电平 4095，当前把 252–4095 映射到面板底部到顶部（低于 252 的码值归到底部），只反映录像裁剪区域内的原始 Bayer 码值，不受白平衡和优化校准影响。由于视频待机预览不是 RAW 12bit 源，未录制或未启用 RAW 视频时该选项会临时回退到实时取景亮度波形，开始 RAW 录制后自动切换到 RAW 12bit 波形。
+视频菜单的 **RAW LIN(REC)** 和 **RAW LOG(REC)** 会在 RAW 视频录制期间从 RAW 12bit 源采样波形，只反映录像裁剪区域内的原始 Bayer 码值，不受白平衡和优化校准影响。RAW LIN 保留线性码值显示：0–4095，黑电平约 252、白电平 4095，252–4095 映射到面板底部到顶部，适合判断精确削波。RAW LOG 使用 4EV 对数显示区间：256 及以下归到底部，512、1024、2048 分别约在 25%、50%、75% 高度，4095 到顶；ISO 每提高一档，理想情况下整体上移约 24 个亮度级，便于观察暗部分布。由于视频待机预览不是 RAW 12bit 源，未录制或未启用 RAW 视频时这两个选项会临时回退到实时取景亮度波形，开始 RAW 录制后自动切换到对应的 RAW 12bit 波形。RAW 采样使用 96 个水平采样列，每列 64 个垂直采样点，再插值到面板的 192 列；采样期间允许预览环在安全窗口内前进，避免 60fps 下因帧号变化反复丢弃波形。
 
-在波形页内轻触面板可循环切换面板大小（小 / 中 / 大），设置保存在 `Z62MOD.CFG`；尺寸变化后会先清除旧面板再按新尺寸重绘。
+面板目前固定为原厂直方图位置的小尺寸（`200×101`），不支持轻触缩放或切换尺寸；`Z62MOD.CFG` 中旧的尺寸记录会被忽略，面板内轻触不会拦截触控，仍走原厂触控逻辑。
 
 要恢复原厂直方图，在对应模式的菜单选择 **HIST**。如果只想暂时隐藏波形，按 **DISP** 切到其他页面即可。
 
@@ -27,9 +27,9 @@
 
 ## 使用范围与排查
 
-亮度波形取自实时取景的亮度信号。绘制网格现在跟随面板像素：小面板为 `192×96`、中面板为 `384×192`、大面板为 `576×288`，每个格子就是屏幕上的 1 像素；亮度级数因此是 `96 / 192 / 288` 级（范围为 Y 16–235，RGB 各通道 0–255，范围外的值归到两端），不再固定为 32 级。采样目标约为每秒 10 次；亮度波形在小 / 中 / 大面板分别按 192 / 128 / 144 个采样列覆盖画面宽度，每列垂直采样 192 个点；RGB 波形三档均使用 96 个采样列，小 / 中面板每列采样 96 个点，大面板每列采样 64 个点。绘制时展开到面板的 192 / 384 / 576 个 1px 像素列，并补齐相邻亮度级之间的短空隙；绘制直接写 UI 图层，使用纵向 6-1-1 密度滤波、水平仅在采样列边界做 1px 过渡以及 alpha 混合，降低锯齿同时避免整体发糊。轨迹贴顶时可尝试降低曝光，观察高光细节是否恢复。亮度波形本身无法判断 RAW 文件是否已经过曝或单个颜色通道是否溢出；需要 RAW 码值时请使用视频模式的 RAW 选项并开始 RAW 视频录制。
+亮度波形取自实时取景的亮度信号。面板固定为 `200×101`（内部网格 `192×96`），每个格子就是屏幕上的 1 像素；亮度级数为 `96` 级（Y 和 RGB 各通道均为 0–255，255 对应面板顶部，范围外的值归到两端），不再固定为 32 级。RGB 使用全范围 BT.601 系数从实时取景 YUV 转换。采样目标约为每秒 10 次；亮度波形按 192 个采样列覆盖画面宽度，每列垂直采样 64 个点；RGB 波形使用 96 个采样列，每列采样 64 个点。绘制时展开到面板的 192 个 1px 像素列，并补齐相邻亮度级之间的短空隙；绘制直接写 UI 图层，使用纵向 6-1-1 密度滤波、水平仅在采样列边界做 1px 过渡以及 alpha 混合，降低锯齿同时避免整体发糊。轨迹贴顶时可尝试降低曝光，观察高光细节是否恢复。亮度波形本身无法判断 RAW 文件是否已经过曝或单个颜色通道是否溢出；需要 RAW 码值时请使用视频模式的 RAW 选项并开始 RAW 视频录制。
 
-如果选择 **WAVE** 后仍看到原厂直方图，请先确认使用后屏横向取景，并已切到直方图页。切换拍摄模式后，模块会等待新样本。超过约 400 毫秒没有有效样本时，显示会回退到原厂直方图，取得新样本后自动恢复。当前版本未适配 EVF 波形显示。
+如果选择 **WAVE** 后仍看到原厂直方图，请先确认使用后屏横向取景，并已切到直方图页。切换拍摄模式后，模块会等待新样本。超过约 400 毫秒没有有效样本时，面板区域会暂时清为透明（不再回退显示原厂直方图柱条），取得新样本后自动恢复；在菜单中切回 **HIST** 会立即恢复原厂直方图。当前版本未适配 EVF 波形显示。
 
 自行构建时请启用 `--waveform` 并保留默认配置菜单，详见[构建说明](building.md)。
 
@@ -46,12 +46,12 @@ On a Nikon Z 6II running C 1.70, the waveform replaces the histogram on the exis
 ## Enable or restore
 
 1. Install the [full module](../README.en.md#step-3-install-the-full-feature-module). If the same loader is already installed, only update `Z62APP.BIN` in the card root.
-2. In photo mode open **MENU → Photo shooting menu → Histogram display** and choose **HIST**, **WAVE**, or **RGB**, then press **OK**. In movie mode open **MENU → Movie shooting menu → Histogram display** and choose **HIST**, **WAVE**, **RGB**, or **RAW**, then press **OK**. The root row shows the current value (`HIST` / `WAVE` / `RGB` / `RAW`).
+2. In photo mode open **MENU → Photo shooting menu → Histogram display** and choose **HIST**, **WAVE**, or **RGB**, then press **OK**. In movie mode open **MENU → Movie shooting menu → Histogram display** and choose **HIST**, **WAVE**, **RGB**, **RAW LIN(REC)**, or **RAW LOG(REC)**, then press **OK**. The root row shows the current value, abbreviated to `LIN` or `LOG` for the two RAW modes to keep the row compact.
 3. Return to live view and press **DISP** until you reach the histogram page. Photo and movie settings are stored separately, so switching modes does not overwrite the other mode's selection.
 
-**RAW** in the movie menu samples the RAW 12-bit source while RAW video is recording: stored values span 0–4095, with black around 252 and white at 4095. The current plot maps 252–4095 from bottom to top (values below 252 clamp to the bottom) and shows raw Bayer values inside the recorded crop without white balance or Picture Control. Because video standby does not expose the RAW 12-bit source, the option temporarily falls back to live-view luminance while idle or when RAW video is disabled, then switches to RAW 12-bit once RAW recording starts.
+**RAW LIN(REC)** and **RAW LOG(REC)** in the movie menu sample the RAW 12-bit source while RAW video is recording, showing raw Bayer values inside the recorded crop without white balance or Picture Control. RAW LIN keeps the linear 0–4095 scale: black is around 252, white is 4095, and 252–4095 maps from bottom to top for precise clipping checks. RAW LOG uses a 4EV display range: values at or below 256 clamp to the bottom, 512/1024/2048 sit near 25%/50%/75%, and 4095 reaches the top. Each one-stop ISO increase ideally shifts the plot upward by about 24 levels, making shadow detail easier to inspect. Because video standby does not expose the RAW 12-bit source, both options temporarily fall back to live-view luminance while idle or when RAW video is disabled, then switch to the selected RAW 12-bit view once recording starts. RAW sampling uses 96 horizontal columns with 64 vertical samples per column, interpolated onto the panel's 192 columns. The sampler accepts preview-ring advances within the validated safe window so 60 fps frame counter changes do not repeatedly discard the waveform.
 
-Tap inside the waveform panel to cycle the panel size (small / medium / large). The selection is saved in `Z62MOD.CFG`; changing size clears the old panel before redrawing at the new size.
+The panel is fixed to the small native histogram size (`200×101`); tap-to-zoom and size switching are disabled. Any old size value in `Z62MOD.CFG` is ignored, and tapping inside the panel no longer intercepts touch input.
 
 Select **HIST** in the corresponding menu to restore the Nikon histogram. To hide the waveform temporarily, press **DISP** to switch pages.
 
@@ -66,8 +66,8 @@ Aim at a wall with a dark left side and a bright right side. The trace should be
 
 ## Scope and troubleshooting
 
-The drawing grid now follows the panel pixels: the small panel is `192×96`, medium is `384×192`, and large is `576×288`, with each cell equal to one screen pixel. Brightness resolution is therefore `96 / 192 / 288` levels (Y 16–235; RGB channels 0–255; out-of-range values clamp to the endpoints) instead of a fixed 32 levels. The target sampling rate is about 10 Hz. The luminance waveform uses 192 / 128 / 144 sample columns for the small / medium / large panel respectively, with 192 vertical samples per column; RGB uses 96 sample columns on all panel sizes, with 96 vertical samples per column on the small / medium panels and 64 on the large panel. Drawing expands the samples onto the 192 / 384 / 576 one-pixel columns of the panel and closes short gaps between adjacent brightness levels. Pixels are written directly to the UI layer using vertical 6-1-1 density filtering, one-pixel horizontal transitions only at sample-column boundaries, and alpha blending to reduce aliasing without making the whole trace blurry. If the trace touches the top, try reducing exposure and check whether highlight detail returns. The luminance waveform alone cannot establish whether the RAW file or an individual color channel has clipped. For RAW code values, select RAW in the movie menu and start RAW video recording.
+The panel is fixed to `200×101` (internal grid `192×96`), with each cell equal to one screen pixel. Brightness resolution is therefore `96` levels (Y and all RGB channels span 0–255, with 255 at the top; out-of-range values clamp to the endpoints) instead of a fixed 32 levels. RGB uses full-range BT.601 coefficients to convert the live-view YUV signal. The target sampling rate is about 10 Hz. The luminance waveform uses 192 sample columns, with 64 vertical samples per column; RGB uses 96 sample columns with 64 vertical samples per column. Drawing expands the samples onto the 192 one-pixel columns of the panel and closes short gaps between adjacent brightness levels. Pixels are written directly to the UI layer using vertical 6-1-1 density filtering, one-pixel horizontal transitions only at sample-column boundaries, and alpha blending to reduce aliasing without making the whole trace blurry. If the trace touches the top, try reducing exposure and check whether highlight detail returns. The luminance waveform alone cannot establish whether the RAW file or an individual color channel has clipped. For RAW code values, select RAW in the movie menu and start RAW video recording.
 
-If **WAVE** still shows the Nikon histogram, check that you are using the rear LCD in landscape orientation on the histogram page. The module waits for a fresh sample after a mode change. If no valid sample arrives for about 400 ms, it falls back to the histogram until sampling resumes. EVF waveform display is currently unsupported.
+If **WAVE** still shows the Nikon histogram, check that you are using the rear LCD in landscape orientation on the histogram page. The module waits for a fresh sample after a mode change. If no valid sample arrives for about 400 ms, the panel area is temporarily cleared to transparent (the Nikon histogram bars are not drawn back) and returns once fresh samples resume. Selecting **HIST** in the menu restores the Nikon histogram immediately. EVF waveform display is currently unsupported.
 
 For custom builds, enable `--waveform` and keep the default configuration menu. See the [build guide](building.md) in Chinese.
