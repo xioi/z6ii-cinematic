@@ -50,6 +50,8 @@ def main():
                         help='continuous RAW video: async NEF encode to ZRV v13 with audio and ten-slot cropped preview capture')
     parser.add_argument('--raw12-video-write-chunk', type=int, choices=(1048576, 2097152, 4194304), default=2097152,
                         help='maximum bytes per RAW-video file write call (default: 2097152)')
+    parser.add_argument('--raw12-video-cfb-warmup-probe', action='store_true',
+                        help='TEST: write one 4 KiB + 2 MiB A: scratch file in standby before first RAW capture')
     parser.add_argument('--raw12-video-startup-probe', action='store_true',
                         help='TEST: trace the first 12 RAW file writes and synchronous NVMe requests in MXD1')
     parser.add_argument('--raw12-video-mxic-test', action='store_true',
@@ -264,6 +266,7 @@ def main():
                          raw12_video_audio=args.raw12_video,
                          raw12_video_preview_ring=args.raw12_video and not args.raw12_video_no_preview_ring,
                          raw12_video_write_chunk=args.raw12_video_write_chunk,
+                         raw12_video_cfb_warmup_probe=args.raw12_video_cfb_warmup_probe,
                          raw12_video_startup_probe=args.raw12_video_startup_probe,
                          raw12_video_mxic_test=args.raw12_video_mxic_test,
                          raw12_video_hplus_table=args.raw12_video_hplus_table,
@@ -339,6 +342,7 @@ def main():
                'Z62_RAW12_VIDEO_STABLE_PHASE=0',
                f'Z62_RAW12_VIDEO_PREVIEW_RING={int(args.raw12_video and not args.raw12_video_no_preview_ring)}',
                f'Z62_RAW12_VIDEO_WRITE_CHUNK={args.raw12_video_write_chunk}',
+               f'Z62_RAW12_VIDEO_CFB_WARMUP_PROBE={int(args.raw12_video_cfb_warmup_probe)}',
                f'Z62_RAW12_VIDEO_STARTUP_PROBE={int(args.raw12_video_startup_probe)}',
                f'Z62_RAW12_VIDEO_MXIC_TEST={int(args.raw12_video_mxic_test)}',
                f'Z62_RAW12_VIDEO_HPLUS_TABLE={int(args.raw12_video_hplus_table)}',

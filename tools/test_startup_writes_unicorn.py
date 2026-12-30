@@ -115,6 +115,84 @@ class CheckpointHarness(WriteHarness):
         uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
 
 
+class WarmupHarness(CheckpointHarness):
+    def __init__(self, path, case):
+        super().__init__(path)
+        self.case = case
+        self.pool_limits = [3 << 20 if case == 'memory' else 8 << 20, 0]
+        self.created = []
+        self.writes = []
+        self.owner = self.pool_alloc_next + 32
+        self.pool_alloc_next = self.owner
+        self.uc.mem_write(self.owner, b'\xa5' * ((2 << 20) + 4095))
+        self.write32(ACTIVE, int(case == 'active'))
+        self.write32(self.sym['raw12_hook_worker_iterations'], 50)
+        self.write32(self.sym['raw12_hook_frames'], 3)
+
+    def _hook(self, uc, address, size, user_data):
+        if MODULE_BASE <= address < self.image_end:
+            return
+        result = 0
+        if address == 0x104d67a8:
+            if self.case != 'missing' and (len(self.files) <= 2 or self.case == 'full'):
+                result = 0x043a0080
+        elif address == 0x105c1896:
+            self.created.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R0), 14)))
+            result = 0xffffffff if self.case == 'open' else 37
+        elif address == WRITE:
+            data, count = uc.reg_read(UC_ARM_REG_R1), uc.reg_read(UC_ARM_REG_R2)
+            if data % 4096 or uc.mem_read(data, count) != bytes(count) or uc.reg_read(UC_ARM_REG_R0) != 37:
+                raise AssertionError('invalid warmup data or handle')
+            self.writes.append(count)
+            self.write32(TICK, self.read32(TICK) + 48000 * len(self.writes))
+            self.write32(uc.reg_read(UC_ARM_REG_R3), count - int(self.case == 'short'))
+            if self.case == 'race':
+                self.write32(ACTIVE, 1)
+            if self.case == 'error' and len(self.writes) == 2:
+                result = 7
+        elif address == 0x105c1748:
+            self.closed.append(uc.reg_read(UC_ARM_REG_R0))
+            result = int(self.case == 'close')
+        else:
+            return super()._hook(uc, address, size, user_data)
+        uc.reg_write(UC_ARM_REG_R0, result)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+
+def check_warmup(path):
+    for case, status in dict(ok=1, active=2, race=2, sd=3, mov=3, missing=4, full=5,
+                             memory=6, open=7, short=8, error=9, close=10).items():
+        h = WarmupHarness(path, case)
+        step = 'rv_cfb_warmup_step'
+        if case == 'ok':
+            h.write32(h.sym['raw12_hook_frames'], 2)
+            h.call(step, [0, 1])
+            if h.files or h.read32(h.sym['rv_warm']):
+                raise AssertionError('did not wait for preview')
+            h.write32(h.sym['raw12_hook_frames'], 3)
+        h.call(step, [2 if case == 'sd' else int(case != 'ok'), int(case != 'mov')])
+        h.write32(ACTIVE, 0)
+        h.call(step, [1, 1])
+        row = struct.unpack('<10I', h.uc.mem_read(h.sym['rv_warm'], 40))
+        if row[0] != status or (case == 'ok' and row != (1, 1, 144000, 48000, 96000, 0, 0, 2097152, 0, 0)):
+            raise AssertionError((case, row))
+        if h.files and h.files[0] != br'A:\Z62APP.BIN':
+            raise AssertionError(h.files)
+        if case in ('sd', 'mov', 'active') and h.files:
+            raise AssertionError((case, h.files))
+        opened = case in ('ok', 'race', 'short', 'error', 'close')
+        allocated = opened or case == 'open'
+        if h.created != ([br'A:\Z62W001.BIN'] if allocated else []) or h.closed != ([37] if opened else []):
+            raise AssertionError((case, h.created, h.closed))
+        if h.writes != ([4096] * opened + [2 << 20] * (case in ('ok', 'error', 'close'))):
+            raise AssertionError((case, h.writes))
+        if h.pool_calls.count(('release', h.owner)) != int(allocated):
+            raise AssertionError((case, h.pool_calls))
+        if h.changes or h.service or h.read32(h.sym['rv_card_write_calls']) or h.read32(h.sym['rv_file_offset']):
+            raise AssertionError('warmup affected MXIC, service or ZRV counters')
+    print(f'{path}: CFB standby warmup passed')
+
+
 def check_checkpoint(path):
     h = CheckpointHarness(path)
     h.set_video()
@@ -161,6 +239,8 @@ def check_sd(path):
 def check_writes(path):
     check_sd(path)
     h = WriteHarness(path)
+    if 'rv_cfb_warmup_step' in h.sym:
+        check_warmup(path)
     if h.two_slot_probe:
         check_checkpoint(path)
     h.set_video()

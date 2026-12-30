@@ -1196,6 +1196,78 @@ static z62_u32 rv_submit(z62_u32 slot)
 static z62_u32 rv_file_seq;
 static z62_u32 rv_file_seq_loaded,rv_file_seq_saved;
 
+#if Z62_RAW12_VIDEO_CFB_WARMUP_PROBE
+/* Sole caller is the capture worker, before it has started a movie. Keep the
+ * scratch file, allocation and accounting separate from the ZRV writer. */
+enum { RV_WARM_OK=1, RV_WARM_BUSY, RV_WARM_MODE, RV_WARM_NO_A, RV_WARM_FULL,
+       RV_WARM_MEMORY, RV_WARM_OPEN, RV_WARM_HEADER, RV_WARM_DATA, RV_WARM_CLOSE };
+enum { RV_WARM_STATUS, RV_WARM_INDEX, RV_WARM_TOTAL, RV_WARM_HEADER_TIME,
+       RV_WARM_DATA_TIME, RV_WARM_CLOSE_TIME, RV_WARM_RC, RV_WARM_ACTUAL,
+       RV_WARM_CLOSE_RC, RV_WARM_OVERLAP, RV_WARM_WORDS };
+static z62_u32 rv_warm[RV_WARM_WORDS];
+
+static z62_u32 rv_cfb_warmup_write(void)
+{
+    enum { bytes=2u<<20, request=bytes+RV_PAGE_BYTES-1u };
+    char path[]="A:\\Z62W000.BIN";
+    if(!raw12_export_exists("A:\\Z62APP.BIN")) return RV_WARM_NO_A;
+    for(z62_u32 i=0;;++i) {
+        if(i>=16u) return RV_WARM_FULL;
+        if(RH_BYTE(RH_MOVIE_ACTIVE)) return RV_WARM_BUSY;
+        path[8]='0'+i/10;
+        path[9]='0'+i%10;
+        if(!raw12_export_exists(path)) break;
+    }
+    if(RH_BYTE(RH_MOVIE_ACTIVE)) return RV_WARM_BUSY;
+    if(RH_CALL(0x1034c2b7,z62_u32,z62_u32)(0)<request+RV_OPTIONAL_POOL_RESERVE ||
+       RH_CALL(0x1034c2d9,z62_u32,z62_u32)(0)<request) return RV_WARM_MEMORY;
+    void *owner=RH_CALL(0x1034c1f1,void *,z62_u32,z62_u32)(request,0);
+    if(!owner) return RV_WARM_MEMORY;
+    void *buffer=(void *)(((z62_u32)owner+RV_PAGE_BYTES-1u)&~(RV_PAGE_BYTES-1u));
+    for(z62_u32 i=0;i<bytes/4u;++i) ((volatile z62_u32 *)buffer)[i]=0;
+    RH_CALL(0x1034bdad,void,void *,z62_u32)(buffer,bytes);
+    z62_u32 status=RV_WARM_BUSY;
+    if(RH_BYTE(RH_MOVIE_ACTIVE)) goto release;
+    int file=RH_CALL(0x105c1897,int,const char *,z62_u32)(path,0);
+    if(file<0) { status=RV_WARM_OPEN; goto release; }
+    rv_warm[RV_WARM_INDEX]=(path[8]-'0')*10u+path[9]-'0';
+    for(z62_u32 i=0;i<2;++i) {
+        if(RH_BYTE(RH_MOVIE_ACTIVE)) { status=RV_WARM_BUSY; break; }
+        z62_u32 count=i ? bytes : RV_PAGE_BYTES;
+        z62_u32 actual=0,begin=RH_WORD(RV_TICK);
+        z62_u32 rc=RH_CALL(0x104739c9,z62_u32,int,const void *,z62_u32,z62_u32 *)(file,buffer,count,&actual);
+        rv_warm[i ? RV_WARM_DATA_TIME : RV_WARM_HEADER_TIME]=RH_WORD(RV_TICK)-begin;
+        rv_warm[RV_WARM_RC]=rc;
+        rv_warm[RV_WARM_ACTUAL]=actual;
+        if(rc || actual!=count) { status=i ? RV_WARM_DATA : RV_WARM_HEADER; break; }
+        status=RV_WARM_OK;
+    }
+    z62_u32 close_start=RH_WORD(RV_TICK);
+    rv_warm[RV_WARM_CLOSE_RC]=RH_CALL(0x105c1749,z62_u32,int)(file);
+    rv_warm[RV_WARM_CLOSE_TIME]=RH_WORD(RV_TICK)-close_start;
+    if(status==RV_WARM_OK && rv_warm[RV_WARM_CLOSE_RC]) status=RV_WARM_CLOSE;
+release:
+    RH_CALL(0x1034c23fu,void,void *)(owner);
+    return status;
+}
+
+static __attribute__((noinline)) void rv_cfb_warmup_step(z62_u32 volume,z62_u32 suppress)
+{
+    if(rv_warm[RV_WARM_STATUS]) return;
+    rv_warm[RV_WARM_INDEX]=0xffffffffu;
+    if(RH_BYTE(RH_MOVIE_ACTIVE) || __atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) || rv_start_attempted) {
+        rv_warm[RV_WARM_STATUS]=RV_WARM_BUSY;
+        return;
+    }
+    if(raw12_hook_worker_iterations<50u || __atomic_load_n(&raw12_hook_frames,__ATOMIC_ACQUIRE)<3u) return;
+    if(volume>1u || !suppress) { rv_warm[RV_WARM_STATUS]=RV_WARM_MODE; return; }
+    z62_u32 begin=RH_WORD(RV_TICK);
+    rv_warm[RV_WARM_STATUS]=rv_cfb_warmup_write();
+    rv_warm[RV_WARM_TOTAL]=RH_WORD(RV_TICK)-begin;
+    rv_warm[RV_WARM_OVERLAP]=RH_BYTE(RH_MOVIE_ACTIVE);
+}
+#endif
+
 static int rv_open_unique(void)
 {
     if(!rv_file_seq_loaded) {
@@ -1600,6 +1672,12 @@ static z62_u32 rv_write_footer(void)
     for(z62_u32 i=0;i<mxic_diag[301];++i)
         for(z62_u32 j=0;j<RV_START_WORDS;++j)
             mxic_diag[304u+i*RV_START_WORDS+j]=rv_start_writes[i][j];
+#if Z62_RAW12_VIDEO_CFB_WARMUP_PROBE
+    _Static_assert(304u*4u+sizeof(rv_start_writes)<=496u*4u && (497u+RV_WARM_WORDS)*4u<=RV_PAGE_BYTES,
+                   "RCW1 fits after RSW1");
+    mxic_diag[496]=0x31574352u; /* RCW1 */
+    for(z62_u32 i=0;i<RV_WARM_WORDS;++i) mxic_diag[497+i]=rv_warm[i];
+#endif
 #endif
 #endif
     raw12_write_trace_context(4u,0xffffffffu,0xffffffffu);
@@ -3050,6 +3128,9 @@ static void rv_pool_probe_step(void)
 
 static void rv_step(void)
 {
+#if Z62_RAW12_VIDEO_CFB_WARMUP_PROBE
+    if(!rv_warm[RV_WARM_STATUS]) rv_cfb_warmup_step(z62_raw12_volume_mode(),z62_raw12_suppress_mov());
+#endif
 #if Z62_RAW12_VIDEO_POOL_PROBE
     rv_pool_probe_step();
     return;

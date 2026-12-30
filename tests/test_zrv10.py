@@ -141,6 +141,15 @@ class Zrv10Tests(unittest.TestCase):
         self.assertEqual((chunk['accepted_ms'], chunk['other_sync_ms']), (5, 380))
         self.assertEqual(chunk['other_max_caller'], '0x10516a34')
         self.assertEqual((chunk['movie_active_before'], chunk['movie_active_after']), (1, 0))
+        self.assertNotIn('cfb_warmup', startup)
+        struct.pack_into('<11I', data, page + 496 * 4, 0x31574352, 1, 3, 480000, 48000, 288000,
+                         96000, 0, 2097152, 0, 0)
+        warm = parse()['startup_writes']['cfb_warmup']
+        self.assertEqual((warm['status'], warm['file'], warm['payload_ms']), ('ok', 'Z62W003.BIN', 6))
+        self.assertEqual((warm['total_ms'], warm['header_ms'], warm['close_ms']), (10, 1, 2))
+        struct.pack_into('<2I', data, page + 497 * 4, 4, 0xffffffff)
+        warm = parse()['startup_writes']['cfb_warmup']
+        self.assertEqual((warm['status'], warm['file']), ('no_module_on_a', None))
         struct.pack_into('<I', data, page + 301 * 4, 13)
         with self.assertRaisesRegex(ValueError, 'RSW1'):
             parse()

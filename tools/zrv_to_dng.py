@@ -277,7 +277,19 @@ def read_startup_writes(data, offset):
             other_sync_max_ms=round(other_max / 48000, 3),
             other_max_caller=hex(caller) if caller else None, other_max_bytes=request_size,
             movie_active_before=before, movie_active_after=after))
-    return dict(movie_inactive_observed_ms=elapsed(inactive) if inactive else None, chunks=chunks)
+    result = dict(movie_inactive_observed_ms=elapsed(inactive) if inactive else None, chunks=chunks)
+    if struct.unpack_from('<I', data, offset + 496 * 4)[0] == 0x31574352:  # RCW1
+        (status, index, total, header, payload, close, rc, actual, close_rc, active) = struct.unpack_from(
+            '<10I', data, offset + 497 * 4)
+        states = ('pending', 'ok', 'busy', 'mode', 'no_module_on_a', 'names_used',
+                  'memory', 'open', 'header', 'payload', 'close')
+        result['cfb_warmup'] = dict(
+            status=states[status] if status < len(states) else f'unknown_{status}',
+            file=None if index == 0xffffffff else f'Z62W{index:03d}.BIN',
+            total_ms=round(total / 48000, 3), header_ms=round(header / 48000, 3),
+            payload_ms=round(payload / 48000, 3), close_ms=round(close / 48000, 3),
+            last_write_rc=rc, last_write_bytes=actual, close_rc=close_rc, movie_active_after=active)
+    return result
 
 
 def stream_frames(data, summary, audio=None):
