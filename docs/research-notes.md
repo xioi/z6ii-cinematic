@@ -2846,3 +2846,16 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 静态检查 `rv_stop` 等待所有槽空闲，`rv_close` 在文件尾、关闭文件、导出跟踪和保存编号之后才调用 `rv_release`。SD 慢写时原厂预览恢复与 RAW 持有大块内存可能重叠。本次缺失日志，不能从 CFB 的分配情况推断实际 SD 槽数、所用 class 或卡死位置。为缩小范围，增加独立诊断参数，不改默认构建。仍从预览直连编码，不更改 NEF 或停录释放规则。4K 输出从通用池 0/1 各租一块，分别要求保留 2 MiB 和 PCM 预算加一页。申请失败释放部分分配，不再回退原厂 class。
 - 仅该对照构建在 B 卷成功写完 4K 头之后、发布 `rv_open` 之前，尝试单独创建并关闭 228 B 的 RVS v2，原因码 0。沿用既有文件存在检查、文件服务打开、清缓存、`0x105c17e5` 写和关闭调用，跳过同名文件，不计入 ZRV 写入偏移和分块计时。未在启动快照中调用 NVMe 控制。该快照只说明执行到采帧前，不能证明已采帧或正常停录。文件服务失败、断电等仍可能导致无快照。双槽和额外 I/O 均影响时序，症状变化不足以单独确认内存冲突。
 - `python3 z62_extensions/tools/build.py --profile release --raw12-video-startup-probe --raw12-video-uhd-two-slot-probe --output artifacts/sd-two-slot/probe/Z62APP.BIN --force` 构建为 96,636 B，SHA-256 `6cca8c7e29e5b003cc9009e526c9ede0b189dcaa871fb3ab69aef6ea6b1c1db7`。Python 3.13.5，Unicorn 2.1.4，分别用 `tools/test_class_pool_unicorn.py` 和 `tools/test_startup_writes_unicorn.py` 运行此模块。模拟覆盖分配、回滚、不访问 class、音频余量、SD 仅选 B 卷写入快照、跳过已有文件、关闭与计数器隔离。文件和设备是替身。10 种构建、45 项单测、7 组分配、4 组时限、4 组 SD/CFB 路径和 2 组首写计时通过，生成头与 Python 编译通过，仍有 RWX 链接警告。默认 release 与 nightly 和上次构建逐字节一致。仅供短测，未真机验证。
+
+### SD 单卡 4K 30p 双通用槽实录 V021、V022（Z6II C 1.70）
+
+- 用户反馈停录恢复正常。卡上模块与上一节 `e442ee8` 诊断版一致，SHA-256 `6cca8c7e29e5b003cc9009e526c9ede0b189dcaa871fb3ab69aef6ea6b1c1db7`。本节编号指 B 卷 ZRV v13，与此前 A 卷同名文件分开。Python 3.13.5 运行 `python3 tools/analyze_zrv_source.py "/Volumes/NIKON Z 6_2/Z62V021.ZRV" "/Volumes/NIKON Z 6_2/Z62V021.RST"`，同法检查 V022。用同一脚本读取 RVS000、RVS001。仅在本地 `artifacts/sd-two-slot/sd-30p/` 保存两份 RVS 和两份 RST，已用 cmp 校验。输入 SHA-256 如下。
+
+| 编号 | RVS | RST | ZRV |
+| --- | --- | --- | --- |
+| V021 | `0f0cad0883be61ca53de7b2383cac6b514d06b09a4afd3e795a58fc4a9e08652` | `828153041d63947bbf5aad99d66d3b69c04c7557bc4c02f195e109d888ec9cb5` | `2d77773f82f378e6530e28933ecdba9365224f14eb0ea3f6fe8d39cb73cbddd1` |
+| V022 | `88d313cb3e782703dd5f20b6d1b31ade87309c90d392660ab109ac5773c43425` | `d8ce10ed4c41b73dd85afc2561243cede6c6fde3dcd1366da20a14bb893ec53f` | `70e328cf528e325d6e57bfc3bc852a91182d1442603538fbaf64aec0b53c033f` |
+
+- 两份 RVS 均为 v2、原因 0，与各自 RST 的分配记录一致。池 0 和 1 各申请 10,006,527 B，净载荷各 10 MB，无 class 分配。两段均为 3840×2160、12 位、30000/1001、B 卷、Suppress MOV 开启。启动计时各 12 条，MXIC probe_done、windows、submits、faults 均为零。两段均观察到 movie_inactive，分别约 59.9 和 49.0 ms 后进入关闭流程，end_reason=2，capture_error=0。PCM 各有 173,160 和 365,352 个采样帧，均有一个部分音频组，未验证音频连续性。
+- 两段的有效载荷分别为 36/120 和 66/237，各段内部无重复哈希，均与 RST 匹配。按有效数 × 30000 / (1001 × 时间线位置数) 得到 8.99 和 8.35 fps。缺失的 84 和 171 帧均为 0x3309，每次都有一槽在写入，另一槽在等待写入或编码。单帧写入中位 98.34 和 97.03 ms，最长 127.61 和 523.03 ms。NEF 回调中位 27.27 和 28.28 ms。按实际平均载荷估计，仅画面满帧就需要约 214 和 205 MB/s。文件大小除以时间线时长只有约 64 和 57 MB/s，这是本次录像的有效吞吐，不能当作卡的独立测速。
+- 两段短测支持通用双槽方案在此次条件下能完成收尾。由于槽数、分配来源、启动时序同时变化，尚不能将之前粉屏归因于特定内存池或槽数，也不能据此确认长录稳定。没有修改默认构建。
