@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from unicorn import UC_HOOK_MEM_WRITE
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3)
 from test_class_pool_unicorn import Harness, HEAP_BASE, MODULE_BASE, TICK_PAGE
 
@@ -84,6 +84,54 @@ class WriteHarness(Harness):
             super()._hook(uc, address, size, user_data)
 
 
+class CheckpointHarness(WriteHarness):
+    def __init__(self, path):
+        super().__init__(path)
+        for page in (0x104d6000, 0x24070000, 0x20380000, 0x20069000):
+            self.uc.mem_map(page, 4096)
+        self.files = []
+        self.closed = []
+        self.snapshot = None
+
+    def _hook(self, uc, address, size, user_data):
+        r0, r1 = uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)
+        result = 0
+        if address == 0x104d67a4:
+            self.files.append(bytes(uc.mem_read(r1, 14)).rstrip(bytes(1)))
+        elif address == 0x104d67a8:
+            result = 0x043a0080 if len(self.files) == 1 else 0
+        elif address == 0x104d6834:
+            pass
+        elif address == 0x105c1896:
+            result = 37
+        elif address == FILE_SERVICE:
+            self.snapshot = bytes(uc.mem_read(self.read32(r1 + 4), uc.reg_read(UC_ARM_REG_R2)))
+            return super()._hook(uc, address, size, user_data)
+        elif address == 0x105c1748:
+            self.closed.append(r0)
+        else:
+            return super()._hook(uc, address, size, user_data)
+        uc.reg_write(UC_ARM_REG_R0, result)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+
+def check_checkpoint(path):
+    h = CheckpointHarness(path)
+    h.set_video()
+    h.write32(h.sym['rv_active_slots'], 2)
+    h.write32(h.sym['rv_capacity'], 10_000_000)
+    h.write32(h.sym['rv_file_offset'], 4096)
+    h.call('rv_start_diag_write', [0])
+    if h.files != [br'B:\RVS000.BIN', br'B:\RVS001.BIN'] or h.closed != [37]:
+        raise AssertionError((h.files, h.closed))
+    header = struct.unpack('<57I', h.snapshot)
+    if header[:3] != (0x31535652, 2, 0) or header[12] != 2 or header[14] != 10_000_000:
+        raise AssertionError('wrong checkpoint contents')
+    if h.changes or h.read32(h.sym['rv_file_offset']) != 4096 or h.read32(h.sym['rv_card_write_calls']):
+        raise AssertionError('checkpoint disturbed ZRV counters or MXIC')
+    print(f'{path}: startup checkpoint passed')
+
+
 def check_sd(path):
     # A cached discovery or a missing CFB controller must never arm an SD write.
     for original in (0, SUBMIT | 1):
@@ -104,6 +152,8 @@ def check_sd(path):
 def check_writes(path):
     check_sd(path)
     h = WriteHarness(path)
+    if h.two_slot_probe:
+        check_checkpoint(path)
     h.set_video()
     status = h.call('raw12_export_write', [1, HEAP_BASE, 4096])
     if status or h.count != 2 or h.changes != [0, VIDEO] or h.service:

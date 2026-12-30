@@ -118,6 +118,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-video-wide-dma` | 测试用：把裁剪区按 30400×108 的宽行连续跨度交给 raster DMA，抽样校验失败或超时则自动回退原 2880×1080 裁剪复制 | 只与 `--raw12-video` 一起使用；状态写入 RST 扩展字 `dma_wide.ok/failed`；真机已确认无提速，不建议启用 |
 | `--raw12-video-advance2` | 测试用：复制期间 preview frontend 最多前进 2 格时，若裁剪区源采样未变且几何校验通过则放行 | 只与 `--raw12-video` 一起使用；4 槽环在第 3 次前进才复用源槽；尚未真机验证 |
 | `--raw12-video-tear-probe` | 实验性 3840×2160 直连撕裂探针，增加九区采样，不改变放行条件 | 依赖 `--raw12-video-direct-source`、`--raw12-video-source-trace`，与写卡基准 `--raw12-video-write-bench` 互斥，不保证画面完整 |
+| `--raw12-video-uhd-two-slot-probe` | 手动诊断构建，4K 直连仅使用两个通用池输出槽，实际写 B 卷时增加采帧前的 RVS 快照 | 依赖 `--raw12-video-uhd-10mb` 和 `--raw12-video-source-trace`，与内存池探针和写速基准互斥。默认关闭 |
 | `--raw12-video-uhd-10mb` | nightly 和 release 默认启用。3840×2160 直连每槽 10,000,000 B 净载荷，按实际分配保留 2–8 槽。启用音频时，通用池 1 为 PCM 及余量预留 3,274,239 B | 依赖 `--raw12-video-direct-source`、class pool 和 large slots。硬件写入上限未验证，存在越界风险 |
 | `--raw12-video-direct-source` | UHD 直连：NEF 读取原厂预览源槽，只分配输出槽，省掉整帧 DMA 私有复制；回调时源哈希变化只记 0x330C，未知回调码或无效长度仍丢帧 | 需要 preview-ring；与 `--raw12-video-10bit`、`--raw12-video-no-preview-ring` 互斥；本次 profile 整合构建待真机复测 |
 | `--raw12-video-pool-probe` | 诊断：3840×2160 录像激活后写 P4K v3 `P4Kxxx.BIN`，记录通用池与全部 83 个 class pool 的容量/可用块，并对候选 class 做一次立即归还的试租；不启动 ZRV 采集 | 只与 `--raw12-video` 一起使用；用 `tools/analyze_p4k_probe.py` 解析 |

@@ -54,6 +54,7 @@ class Harness:
         symbols = metadata['symbols']
         if 'rv_alloc_log' not in symbols:
             raise ValueError('Allocation tests require a module built with --raw12-video-source-trace')
+        self.two_slot_probe = metadata.get('configuration', {}).get('raw12_video_uhd_two_slot_probe', False)
         self.image_end = MODULE_BASE + metadata['image_bytes']
         self.sym = {name: MODULE_BASE + symbols[name] for name in SYMBOLS}
         for name in OPTIONAL_SYMBOLS:
@@ -294,6 +295,30 @@ def uhd_harness(module_path, pool1):
     h.add_sim_class(45, 0xbb97d000, 33177600, 16588800, mode=0, units=2)
     h.add_sim_class(15, 0xdda4c800, 5 * 3459072, 3459072, mode=1, units=5)
     return h
+
+
+def check_two_slot_probe(module_path):
+    request = ((UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095) + 4095
+    pcm_bytes = 4 * 48000 * 5 + 208896 + 4095
+    threshold = request + pcm_bytes + (2 << 20) + 4096
+    for pool0, pool1, count in ((14_978_120, 22_196_104, 2), (4 * request, threshold, 2),
+                                (14_978_120, threshold - 1, 0), (request, 4 * request, 0)):
+        h = uhd_harness(module_path, pool1)
+        h.pool_limits[0] = pool0
+        check(h.call('rv_uhd_allocate_10mb', [64]) == count, 'unexpected probe slot count')
+        check(not h.class_queries and not h.class_allocs, 'probe accessed a class pool')
+        allocations = [call for call in h.pool_calls if call[0] == 'alloc']
+        check(h.read32(h.sym['rv_arena_count']) == count, 'partial allocation retained')
+        if count:
+            check(allocations == [('alloc', 0, request), ('alloc', 1, request)], 'wrong pool')
+            slots = [h.read32(h.sym['rv_output'] + i * 4) for i in range(count)]
+            check(all(p % 4096 == 64 for p in slots) and slots[1] - slots[0] >= request,
+                  'misaligned or overlapping probe output')
+            h.uc.mem_map(h.pool_alloc_next, (pcm_bytes + 4095) & ~4095)
+            h.call('rv_pcm_start', [])
+            check(h.read32(h.sym['rv_pcm_owner']) != 0, 'no room for PCM')
+            h.call('rv_large_release', [])
+        check(sum(c[0] == 'release' for c in h.pool_calls) == len(allocations), 'leaked probe slot')
 
 
 def check_uhd_10mb(module_path):
@@ -644,7 +669,9 @@ def run_tests(module_path):
 
     if 'rv_direct_source' in h.sym:
         check_uhd_capacity(module_path)
-        if 'rv_uhd_allocate_10mb' in h.sym:
+        if h.two_slot_probe:
+            check_two_slot_probe(module_path)
+        elif 'rv_uhd_allocate_10mb' in h.sym:
             check_uhd_10mb(module_path)
         capacity = UHD_PAYLOAD_BYTES if 'rv_uhd_allocate_10mb' in h.sym else 6064 * 2160
         h.write32(h.sym['rv_capacity'], capacity)

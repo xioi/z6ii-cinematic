@@ -38,6 +38,9 @@ static z62_u32 rv_gap_write_pages;
  * let the v13 writer preserve gaps on the output timeline. Each slot copies
  * only the cropped video region from the native preview ring. */
 #define RV_SLOTS 10
+#ifndef Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE
+#define Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE 0
+#endif
 #define RV_UHD_SLOTS 4
 #define RV_UHD_MIN_SLOTS 2
 #if Z62_RAW12_VIDEO_UHD_10MB
@@ -561,11 +564,11 @@ static int rv_arena_try_class(z62_u32 cls,z62_u32 request,z62_u32 token,
     return 1;
 }
 
-static int rv_arena_new(z62_u32 request,z62_u32 pool1_reserve)
+static int rv_arena_new(z62_u32 request,z62_u32 pool1_reserve,int generic_only)
 {
     if(rv_arena_count>=RV_ARENAS) return 0;
-    rv_arena_order_prepare();
-    for(z62_u32 idx=0;idx<RV_ARENA_CLASS_COUNT;++idx) {
+    if(!generic_only) rv_arena_order_prepare();
+    for(z62_u32 idx=0;!generic_only && idx<RV_ARENA_CLASS_COUNT;++idx) {
         z62_u32 cls=rv_arena_order[idx];
         z62_u32 h=0,raw=0,allocated=0;
         if(!rv_arena_try_class(cls,request,(z62_u32)&rv_arena_tokens[rv_arena_count],
@@ -580,7 +583,11 @@ static int rv_arena_new(z62_u32 request,z62_u32 pool1_reserve)
         return 1;
     }
     for(z62_u32 pool=0;pool<2u;++pool) {
-        z62_u32 raw=(z62_u32)rv_allocate(23u,request,pool,pool ? pool1_reserve : 0u);
+        /* The two-slot probe must obtain one independent lease from each
+         * generic pool. Never borrow from the class pools on a failed lease. */
+        if(generic_only && pool!=rv_arena_count) continue;
+        z62_u32 reserve=pool ? pool1_reserve : (generic_only ? RV_OPTIONAL_POOL_RESERVE : 0u);
+        z62_u32 raw=(z62_u32)rv_allocate(23u,request,pool,reserve);
         if(!raw) continue;
         if(rv_class_overlaps(raw,request) || rv_arena_overlaps(raw,request)) {
             RH_CALL(0x1034c23fu,void,void *)((void *)raw);
@@ -615,12 +622,13 @@ static z62_u32 rv_arena_try_carve(z62_u32 align,z62_u32 bytes)
     return 0;
 }
 
-static z62_u32 rv_arena_carve(z62_u32 align,z62_u32 bytes,z62_u32 request,z62_u32 pool1_reserve)
+static z62_u32 rv_arena_carve(z62_u32 align,z62_u32 bytes,z62_u32 request,
+                              z62_u32 pool1_reserve,int generic_only)
 {
     for(z62_u32 attempt=0;attempt<=RV_ARENAS;++attempt) {
         z62_u32 address=rv_arena_try_carve(align,bytes);
         if(address) return address;
-        if(!rv_arena_new(request,pool1_reserve)) return 0;
+        if(!rv_arena_new(request,pool1_reserve,generic_only)) return 0;
     }
     return 0;
 }
@@ -644,7 +652,7 @@ static __attribute__((used,noinline)) void rv_large_release(void)
 
 static z62_u32 rv_large_allocate_range(
     z62_u32 minimum,z62_u32 slots,z62_u32 input_bytes,z62_u32 output_size,
-    z62_u32 output_prefix,z62_u32 output_alignment,z62_u32 pool1_reserve)
+    z62_u32 output_prefix,z62_u32 output_alignment,z62_u32 pool1_reserve,int generic_only)
 {
     rv_large_release();
     for(z62_u32 i=0;i<RV_SLOTS;++i) rv_slot_carved[i]=0;
@@ -655,10 +663,10 @@ static z62_u32 rv_large_allocate_range(
     for(z62_u32 i=0;i<slots;++i) {
         z62_u32 input=0;
         if(input_bytes) {
-            input=rv_arena_carve(64u,input_bytes,request,pool1_reserve);
+            input=rv_arena_carve(64u,input_bytes,request,pool1_reserve,generic_only);
             if(!input) goto fail;
         }
-        z62_u32 output_base=rv_arena_carve(output_alignment,output_size,request,pool1_reserve);
+        z62_u32 output_base=rv_arena_carve(output_alignment,output_size,request,pool1_reserve,generic_only);
         if(!output_base) {
             if(i>=minimum) return i;
             goto fail;
@@ -684,7 +692,7 @@ fail:
 static __attribute__((used,noinline)) z62_u32 rv_large_allocate_slots(
     z62_u32 slots,z62_u32 input_bytes,z62_u32 output_size,z62_u32 output_prefix,z62_u32 output_alignment)
 {
-    return rv_large_allocate_range(slots,slots,input_bytes,output_size,output_prefix,output_alignment,0);
+    return rv_large_allocate_range(slots,slots,input_bytes,output_size,output_prefix,output_alignment,0,0);
 }
 
 #if Z62_RAW12_VIDEO_UHD_10MB
@@ -700,7 +708,9 @@ static __attribute__((used,noinline)) z62_u32 rv_uhd_allocate_10mb(z62_u32 prefi
 #if Z62_RAW12_VIDEO_AUDIO
     reserve=rv_pcm_pool_budget()+RV_PAGE_BYTES;
 #endif
-    return rv_large_allocate_range(RV_UHD_MIN_SLOTS,RV_UHD_TARGET_SLOTS,0,size,prefix,RV_PAGE_BYTES,reserve);
+    const int probe=Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE;
+    return rv_large_allocate_range(RV_UHD_MIN_SLOTS,probe ? RV_UHD_MIN_SLOTS : RV_UHD_TARGET_SLOTS,
+                                   0,size,prefix,RV_PAGE_BYTES,reserve,probe);
 }
 #endif
 #endif
@@ -1693,10 +1703,25 @@ static void rv_start_diag_write(z62_u32 reason)
         path[8]=(char)('0'+n%10u);
         z62_u32 occupied=0;
         for(z62_u32 volume=0;volume<2u;++volume) {
+#if Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE
+            if(!reason && volume!=1u) continue;
+#endif
             path[0]=volume ? 'B' : 'A';
             if(raw12_export_exists(path)) { ++occupied; continue; }
             int file=RH_CALL(0x105c1897,int,const char *,z62_u32)(path,0);
             if(file<0) continue;
+#if Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE
+            if(!reason) {
+                /* A separate best-effort checkpoint, outside all ZRV timing,
+                 * offset and MXIC counters. Do not retry a failed write. */
+                struct { z62_u32 kind; void *buffer; z62_u32 capacity; } request={1,data,sizeof(data)};
+                z62_u32 actual=0;
+                RH_CALL(0x1034bdad,void,void *,z62_u32)(data,sizeof(data));
+                RH_CALL(0x105c17e5,z62_u32,int,void *,z62_u32,z62_u32 *)(file,&request,sizeof(data),&actual);
+                RH_CALL(0x105c1749,z62_u32,int)(file);
+                return;
+            }
+#endif
             z62_u32 previous_direct=raw12_export_direct_enabled;
             raw12_export_direct_enabled=volume==0u;
             z62_u32 result=raw12_export_write(file,data,sizeof(data));
@@ -2395,6 +2420,9 @@ static z62_u32 rv_start(void)
         return 0x3202;
     }
     rv_diag_header_done=RH_WORD(RV_TICK);
+#if Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE
+    if(use_10mb && rv_open_volume==1u) rv_start_diag_write(0u);
+#endif
     __atomic_store_n(&rv_open,1,__ATOMIC_RELEASE);
     return 0;
 }
