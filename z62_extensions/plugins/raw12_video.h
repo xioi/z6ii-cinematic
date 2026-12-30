@@ -156,6 +156,13 @@ static z62_u32 rv_dma_ticks;
 static z62_u32 rv_encode_ticks;
 static z62_u32 rv_write_ticks;
 static z62_u32 rv_open_volume;
+#if Z62_WITH_MOVIE
+/* Same numbering as ZRV card. Zero means the writer has not opened a file. */
+static z62_u32 z62_raw12_recording_volume(void)
+{
+    return __atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) ? rv_open_volume+1u : 0u;
+}
+#endif
 static z62_u32 rv_open_a_fail;
 static z62_u32 rv_file_index;
 static z62_u32 rv_slot_ready_wait[RV_SLOTS];

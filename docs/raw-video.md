@@ -2,7 +2,7 @@
 
 # RAW 视频（ZRV v13）
 
-RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文件。EI 曝光指数见[曝光指数（EI）模式](exposure-index.md)。推荐在相机菜单中选择 12bit，并优先使用已通过 1080p60 真机验证的 MXIC 写窗口构建（见下方步骤）。同时启用录像时长扩展（`--movie`）时，剩余录制时间会按压缩 12bit RAW 码率估算，并按 `Suppress MOV` 决定是否叠加原厂 MOV 码率；若构建未包含 `--movie`，剩余时间不会据此调整。压缩率随画面变化，正式拍摄前仍应短时试录并检查文件。
+RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文件。EI 曝光指数见[曝光指数（EI）模式](exposure-index.md)。推荐在相机菜单中选择 12bit，并优先使用已通过 1080p60 真机验证的 MXIC 写窗口构建（见下方步骤）。启用[录像时长扩展](recording-duration.md)（`--movie`）后，只录 RAW 时按 `ZRV card` 的剩余容量估算。同卡混录时合计两路码率，分卡混录时取两张卡可录时间的较短值（真机待测）。压缩率随画面变化，正式拍摄前仍应短时试录并检查文件。
 
 ## 当前验证状态
 
@@ -142,7 +142,7 @@ RST 用于诊断采集和写入行为，不是转码输入；普通 ZRV 转 DNG 
 
 # RAW video (ZRV v13)
 
-RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v13. For Exposure Index (EI), see [Exposure Index (EI) mode](exposure-index.md#english). Select 12-bit in the camera menu and use the MXIC write-window build that has been validated for 1080p60 (see the steps below). When recording-duration extension (`--movie`) is also enabled, the remaining-time estimate uses the compressed 12-bit RAW rate and adds the native MOV rate according to `Suppress MOV`; without `--movie` the remaining time is not adjusted for RAW. Compression varies with the scene, so make a short test and inspect the files before important use.
+RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v13. For Exposure Index (EI), see [Exposure Index (EI) mode](exposure-index.md#english). Select 12-bit in the camera menu and use the MXIC write-window build that has been validated for 1080p60 (see the steps below). With the [recording duration extension](recording-duration.md#english) (`--movie`), RAW-only recording uses the free space on the selected ZRV card. Mixed recording uses the combined rate on a shared card or the shorter of the two card estimates on separate cards. Split recording awaits camera testing. Compression varies with the scene, so make a short test and inspect the files before important use.
 
 ## Current verification status
 

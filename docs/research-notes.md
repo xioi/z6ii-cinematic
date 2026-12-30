@@ -2797,3 +2797,12 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 原始数据沿用前文 P4K v3 `P4K000.BIN`（SHA-256 `bfb6e336…`）和 V022 `Z62V022.RST`（`eb31fc0d…`）。用 `analyze_p4k_probe.parse` 读取 class 74，每块 65,536 B，共 192 块。用 `analyze_zrv_source.read_trace` 读取 V022，最大 encoded_bytes 为 8,705,924 B，原 9 MB 余量 294,076 B，按新容量为 1,294,076 B。旧记录只证明当时 class 74 能租到 9,007,103 B，未记录 10 MB 下的连续可用量。
 - `python3 tools/test_class_pool_unicorn.py artifacts/port-4kraw-10mb/release/Z62APP.BIN` 以跨会话数据模拟。假定 class 45 提供两槽、15 一槽，通用池 0 和 1 可连续分配 15,453,288 B 和 22,183,808 B，忽略管理开销。class 74 按连续 152 块模拟时共六槽，153 块时共七槽。八槽仅在假设池 1 更大的对照模型通过。模拟验证不足两槽回滚、地址与释放、10,000,000 B 回调通过、超一字节拒绝。回调无法在硬件写入期间阻止越界，槽数和限长行为须真机确认。
 - 运行 `python3 z62_extensions/tools/build.py --profile release --output artifacts/port-4kraw-10mb/release/Z62APP.BIN --force`，95,676 B，SHA-256 `3325948d7922153e2eb5f6061bfef811754392270b2ad12d9e48be3b070e3281`。沿用上一节八种构建和六组模拟，均通过。生成头、Python 编译、42 项单测通过，仍有 RWX 链接警告。
+
+### MOV 与 ZRV 分卡时长估算（2026-12-30，Z6II C 1.70）
+
+- 用户报告 MOV 选 SD、RAW 选 CFexpress 时可录时间仍按 SD 容量计算。原实现只读 `config+0x88` 选中的 MOV 卷，并在混录时将两路码率都记在该卷上。还要求原时长恰为 1,799,000 ms，若原厂容量不足 29:59 则跳过。
+- 静态核对沿用本页开头 C 1.70 主模块 `3_eg1850_mas_01700.raw`，SHA-256 `7b85aa96ea25d6b23481627313082476619ccb4dd3634a585de4ed896d350071`。用 Python 的 Capstone 5.0.7，`Cs(CS_ARCH_ARM, CS_MODE_THUMB).disasm(data[addr-0x10020000:addr-0x10020000+size],addr)`，读取下述入口和调用点。没有修改原厂代码。
+- `0x1045a126` 将 config+0x40 传给 `0x104779f8`，后者依次查询两个索引。可用状态分支 `0x10477ab0` 将状态设为 5，`0x10477af0..0x10477b08` 按索引左移 5 位，写入 +8 状态、+0x10 的 64 位空间、+0x18 的容量参数、+0x1c 标志与 +0x20 文件计数。最后选中的索引写在表首 +0x48。原厂 `0x104780d2` 针对两卷分别检查预留空间与文件计数，`0x104781b8` 调用容量函数，`0x104781ea` 只将选中卷的结果返回。卷索引 0/1 对应 A/B 沿用已有 RAW 写入映射，仍需真机对照两种卡序。
+- 同卡混录叠加码率，分卡混录取原厂 MOV 容量时长和独立 RAW 时长的较小值。只录 RAW 时按 ZRV 卷的 64 位可用空间计算，保留原厂正常模式和有效时长检查。原值不足 29:59 时只替换与原厂容量函数结果相等的正值。Auto 启动前优先选择状态 5 的 A，已开文件后在后续估算中使用实际卷。开录前不能预知命名冲突或开文件失败，不主动改写录制中的倒计时。
+- `python3 tools/test_movie_duration_unicorn.py artifacts/split-card-duration/release/Z62APP.BIN` 通过 18 个模拟场景。实际运行模块 UI、writer 与父任务字段更新路径，原厂容量、格式查表、除法、锁和刷新调用由测试替身处理。用 256 GB A、64 GB B、4K 30000/1001、MOV 144 Mbit/s、无音频对照，旧模块 `62c479c` 输出 271 秒，新模块 1,184 秒。模拟不验证物理卡序、原厂刷新时序、实际写速或开录后的动态纠偏。
+- `python3 z62_extensions/tools/build.py --profile release --output artifacts/split-card-duration/release/Z62APP.BIN --force` 输出 95,932 B，SHA-256 `27715dd371bdc3d3b9fafd712be82cfd62e1738486b543df8eec86a1291db874`。nightly、release 加 OpenGate/MOV、焦距、三语组合均通过同一组时长模拟。独立 movie 和 RAW 构建通过，42 项单测、生成头、Python 编译和 release 内存分配模拟通过。链接器仍有 RWX 警告。真机待测。
