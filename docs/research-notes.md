@@ -2789,3 +2789,11 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 生成头检查、Python 编译和 42 项单测通过。包括合成 ZRV v13 与 RST 的配对测试，只有长度匹配的有效载荷才列入 0x330C 复核帧。
 - 运行 `python3 z62_extensions/tools/build.py --profile release --output artifacts/port-4kraw/release/Z62APP.BIN --force`，95,676 B，SHA-256 `6a45af518d5401ce56934f540f4bf4f25e9f785aa2b91ccddb4dbc3d5618a91a`。nightly、四槽直连、九区探针、内存池探针、非直连及加上 `--opengate --opengate-mov --focal-length --menu-locale` 的 release 组合均能构建。链接器仍提示 RWX 段。
 - 运行 `python3 tools/test_class_pool_unicorn.py artifacts/port-4kraw/release/Z62APP.BIN`，并以 nightly、四槽直连、九区探针、带 `--raw12-video-source-trace` 的非直连和上述组合版复测，六组均通过。非直连基础版没有导出分配日志符号，不能直接用于该测试。组合镜像加载后含 BSS 共 1,340,728 B，原模拟器脚本固定映射 1 MiB 导致加载失败，现按镜像长度向上取整映射。仅调整测试脚本，不改变相机内存分配。
+
+### 4K 直连槽提高到 10 MB（2026-12-30，Z6II C 1.70，真机待测）
+
+仅对 3840×2160 直连输出生效。nightly 和 release 将 `--raw12-video-uhd-9mb` 替换为 `--raw12-video-uhd-10mb`，净载荷上限 10,000,000 B，仍保留 2–8 槽。默认 64 B 前缀、按 4096 B 向上对齐，跨度 10,002,432 B，含最坏起始对齐余量的申请为 10,006,527 B。沿用直连及放宽源采样检查。
+
+- 原始数据沿用前文 P4K v3 `P4K000.BIN`（SHA-256 `bfb6e336…`）和 V022 `Z62V022.RST`（`eb31fc0d…`）。用 `analyze_p4k_probe.parse` 读取 class 74，每块 65,536 B，共 192 块。用 `analyze_zrv_source.read_trace` 读取 V022，最大 encoded_bytes 为 8,705,924 B，原 9 MB 余量 294,076 B，按新容量为 1,294,076 B。旧记录只证明当时 class 74 能租到 9,007,103 B，未记录 10 MB 下的连续可用量。
+- `python3 tools/test_class_pool_unicorn.py artifacts/port-4kraw-10mb/release/Z62APP.BIN` 以跨会话数据模拟。假定 class 45 提供两槽、15 一槽，通用池 0 和 1 可连续分配 15,453,288 B 和 22,183,808 B，忽略管理开销。class 74 按连续 152 块模拟时共六槽，153 块时共七槽。八槽仅在假设池 1 更大的对照模型通过。模拟验证不足两槽回滚、地址与释放、10,000,000 B 回调通过、超一字节拒绝。回调无法在硬件写入期间阻止越界，槽数和限长行为须真机确认。
+- 运行 `python3 z62_extensions/tools/build.py --profile release --output artifacts/port-4kraw-10mb/release/Z62APP.BIN --force`，95,676 B，SHA-256 `3325948d7922153e2eb5f6061bfef811754392270b2ad12d9e48be3b070e3281`。沿用上一节八种构建和六组模拟，均通过。生成头、Python 编译、42 项单测通过，仍有 RWX 链接警告。

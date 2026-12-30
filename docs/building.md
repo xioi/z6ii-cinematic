@@ -76,7 +76,7 @@ llvm-nm --version
 | `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2/4K 预览源直连、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
 | `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 4K 预览源直连和回调采样变化记录，默认不含 `opengate`、`opengate_mov`、`focal_length` 和 `menu_locale` |
 
-两种 profile 的 3840×2160 RAW 都使用 9 MB 动态输出槽，保留实际分配的 2–8 槽。撕裂探针和内存池探针默认关闭。真机测试范围见 [RAW 视频](raw-video.md)。
+两种 profile 的 3840×2160 RAW 都使用 10 MB 动态输出槽，保留实际分配的 2–8 槽。撕裂探针和内存池探针默认关闭。真机测试范围见 [RAW 视频](raw-video.md)。
 
 构建 profile：
 
@@ -118,7 +118,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-video-wide-dma` | 测试用：把裁剪区按 30400×108 的宽行连续跨度交给 raster DMA，抽样校验失败或超时则自动回退原 2880×1080 裁剪复制 | 只与 `--raw12-video` 一起使用；状态写入 RST 扩展字 `dma_wide.ok/failed`；真机已确认无提速，不建议启用 |
 | `--raw12-video-advance2` | 测试用：复制期间 preview frontend 最多前进 2 格时，若裁剪区源采样未变且几何校验通过则放行 | 只与 `--raw12-video` 一起使用；4 槽环在第 3 次前进才复用源槽；尚未真机验证 |
 | `--raw12-video-tear-probe` | 实验性 3840×2160 直连撕裂探针，增加九区采样，不改变放行条件 | 依赖 `--raw12-video-direct-source`、`--raw12-video-source-trace`，与写卡基准 `--raw12-video-write-bench` 互斥，不保证画面完整 |
-| `--raw12-video-uhd-9mb` | nightly 和 release 默认启用。3840×2160 直连每槽 9,000,000 B 净载荷，最多八槽，保留实际取得的 2–8 槽 | 依赖 `--raw12-video-direct-source`、class pool 和 large slots。硬件写入上限未验证，存在越界风险 |
+| `--raw12-video-uhd-10mb` | nightly 和 release 默认启用。3840×2160 直连每槽 10,000,000 B 净载荷，最多八槽，保留实际取得的 2–8 槽 | 依赖 `--raw12-video-direct-source`、class pool 和 large slots。硬件写入上限未验证，存在越界风险 |
 | `--raw12-video-direct-source` | UHD 直连：NEF 读取原厂预览源槽，只分配输出槽，省掉整帧 DMA 私有复制；回调时源哈希变化只记 0x330C，未知回调码或无效长度仍丢帧 | 需要 preview-ring；与 `--raw12-video-10bit`、`--raw12-video-no-preview-ring` 互斥；本次 profile 整合构建待真机复测 |
 | `--raw12-video-pool-probe` | 诊断：3840×2160 录像激活后写 P4K v3 `P4Kxxx.BIN`，记录通用池与全部 83 个 class pool 的容量/可用块，并对候选 class 做一次立即归还的试租；不启动 ZRV 采集 | 只与 `--raw12-video` 一起使用；用 `tools/analyze_p4k_probe.py` 解析 |
 | `--raw12-hook-core {1,2}` | 采集 worker 任务核心（默认 1） | 需要 `--raw12-video` 或 `--write-zrv-bench`；默认与 card writer（core 2）分离 |

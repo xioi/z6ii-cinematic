@@ -119,13 +119,13 @@ class FeatureTableTests(unittest.TestCase):
             self.assertTrue(active <= set(feature_table.FEATURE_BY_KEY))
             self.assertIn('raw12_video', active)
             self.assertIn('raw12_video_direct_source', active)
-            self.assertIn('raw12_video_uhd_9mb', active)
+            self.assertIn('raw12_video_uhd_10mb', active)
             self.assertNotIn('raw12_video_tear_probe', active)
             self.assertNotIn('raw12_video_pool_probe', active)
             self.assertIn('portrait', active)
             self.assertIn('waveform', active)
         self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_direct_source'].experimental)
-        self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_uhd_9mb'].experimental)
+        self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_uhd_10mb'].experimental)
         for profile in ('nightly', 'release'):
             cfg = dict(profile=profile, raw12_video_large_slots=True, raw12_video_class_pool=True)
             self.assertFalse(feature_table.validate_configuration(cfg))
@@ -202,10 +202,10 @@ class FeatureTableTests(unittest.TestCase):
             dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_source_trace=True),
             dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_source_trace=True,
                  raw12_video_direct_source=True, raw12_video_write_bench=True),
-            dict(raw12_video=True, raw12_video_uhd_9mb=True),
-            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_9mb=True,
+            dict(raw12_video=True, raw12_video_uhd_10mb=True),
+            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True,
                  raw12_video_large_slots=False),
-            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_9mb=True,
+            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True,
                  raw12_video_class_pool=False),
             dict(raw12_video_direct_source=True, raw12_video_10bit=True),
             dict(raw12_video_direct_source=True, raw12_video_no_preview_ring=True),
@@ -223,7 +223,7 @@ class FeatureTableTests(unittest.TestCase):
             dict(raw12_hook_core=2, raw12_video=True),
             dict(raw12_hook_priority=8, write_zrv_bench=True),
             dict(raw12_video_hplus_table=True, raw12_video=True, raw12_video_mxic_test=True),
-            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_9mb=True),
+            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True),
             dict(raw12_video=True, raw12_video_direct_source=True,
                  raw12_video_source_trace=True, raw12_video_tear_probe=True),
             dict(raw12_video_direct_source=True, raw12_video=True),

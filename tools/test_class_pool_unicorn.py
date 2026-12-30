@@ -19,6 +19,7 @@ CLASS_TABLE_BASE = 0xc1d6b6ac
 CLASS_STRIDE = 0x2f70
 CLASS_TABLE_SIZE = 0x130000
 CLASS_COUNT = 83
+UHD_PAYLOAD_BYTES = 10_000_000
 HEAP_BASE = 0xc3000000
 HEAP_SIZE = 0x01000000
 STACK_TOP = HEAP_BASE + HEAP_SIZE - 0x1000
@@ -38,7 +39,7 @@ SYMBOLS = ('rv_class_try_allocate', 'rv_allocate_slot', 'rv_free_slot_buffer',
            'rv_alloc_log', 'rv_alloc_count', 'rv_frame_bytes', 'rv_preview_slots',
            'rv_class_tokens', 'rv_large_allocate_slots', 'rv_large_release',
            'rv_arena_count', 'rv_arena_tokens', 'rv_slot_carved', 'rv_input', 'rv_output')
-OPTIONAL_SYMBOLS = ('rv_tear_scan', 'rv_source_hash_parts', 'raw12_hook_frames', 'rv_uhd_allocate_9mb', 'rv_capacity', 'rv_fill_job',
+OPTIONAL_SYMBOLS = ('rv_tear_scan', 'rv_source_hash_parts', 'raw12_hook_frames', 'rv_uhd_allocate_10mb', 'rv_capacity', 'rv_fill_job',
                     'rv_callback', 'rv_source_hash', 'rv_direct_source', 'rv_direct_hash',
                     'rv_state', 'rv_desc', 'rv_length', 'rv_crop_x', 'rv_crop_y', 'rv_height',
                     'raw12_single_pitch', 'rv_start_tick', 'rv_slot_ready_wait',
@@ -295,31 +296,40 @@ def uhd_harness(module_path, pool1):
     return h
 
 
-def check_uhd_9mb(module_path):
-    size = (9_000_000 + 64 + 4095) & ~4095
+def check_uhd_10mb(module_path):
+    size = (UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095
     request = size + 4095
-    for pool1, expected in ((0, 4), (22_183_808, 6), (4 * request, 8)):
+    # V022 shows a class-74 lease at 9 MB, not how many consecutive
+    # 64 KiB blocks remain. Model both sides of the new 153-block threshold.
+    for pool1, blocks74, expected in ((0, 0, 4), (22_183_808, 0, 6),
+                                      (22_183_808, 152, 6), (22_183_808, 153, 7),
+                                      (4 * request, 0, 8)):
         h = uhd_harness(module_path, pool1)
-        check(h.call('rv_uhd_allocate_9mb', [64]) == expected, 'wrong 9 MB slot count')
+        if blocks74:
+            h.pool_limits[0] = 15_453_288
+            h.add_sim_class(74, 0xd3ccb400, 12_582_912, 65_536, mode=1, units=blocks74)
+        check(h.call('rv_uhd_allocate_10mb', [64]) == expected, 'wrong 10 MB slot count')
         outputs = sorted(h.read32(h.sym['rv_output'] + i * 4) for i in range(expected))
         check(all(ptr and ptr % 4096 == 64 for ptr in outputs), 'misaligned output')
         check(all(b - a >= size for a, b in zip(outputs, outputs[1:])), 'overlapping slots')
         check(all(h.read32(h.sym['rv_input'] + i * 4) == 0 for i in range(expected)),
-              '9 MB mode allocated private inputs')
+              '10 MB mode allocated private inputs')
         check(all(call[2] == request for call in h.pool_calls if call[0] == 'alloc'),
               'unexpected generic request')
-        h.write32(h.sym['rv_capacity'], 9_000_000)
+        h.write32(h.sym['rv_capacity'], UHD_PAYLOAD_BYTES)
         h.call('rv_fill_job', [0, 0x82c00000])
-        check(h.read32(h.sym['rv_desc'] + 8 * 4) == 9_000_000, 'wrong NEF limit')
+        check(h.read32(h.sym['rv_desc'] + 8 * 4) == UHD_PAYLOAD_BYTES, 'wrong NEF limit')
         check(h.read32(h.sym['rv_desc'] + 18 * 4) == h.read32(h.sym['rv_output']),
               'wrong NEF destination')
         h.call('rv_large_release', [])
-        check(sum(c[0] == 'release' for c in h.pool_calls) == expected - 3,
+        used74 = int(blocks74 >= 153)
+        check(sum(cls == 74 for _, cls in h.class_frees) == used74, 'wrong class-74 release count')
+        check(sum(c[0] == 'release' for c in h.pool_calls) == expected - 3 - used74,
               'generic output leak')
     h = Harness(module_path)
     h.generic_available = False
     h.add_sim_class(45, 0xbb97d000, 16588800, 16588800, mode=0, units=1)
-    check(h.call('rv_uhd_allocate_9mb', [64]) == 0, 'single slot accepted')
+    check(h.call('rv_uhd_allocate_10mb', [64]) == 0, 'single slot accepted')
     check(len(h.class_frees) == 1 and not h.read32(h.sym['rv_arena_count']), 'partial leak')
 
 
@@ -621,9 +631,9 @@ def run_tests(module_path):
 
     if 'rv_direct_source' in h.sym:
         check_uhd_capacity(module_path)
-        if 'rv_uhd_allocate_9mb' in h.sym:
-            check_uhd_9mb(module_path)
-        capacity = 9_000_000 if 'rv_uhd_allocate_9mb' in h.sym else 6064 * 2160
+        if 'rv_uhd_allocate_10mb' in h.sym:
+            check_uhd_10mb(module_path)
+        capacity = UHD_PAYLOAD_BYTES if 'rv_uhd_allocate_10mb' in h.sym else 6064 * 2160
         h.write32(h.sym['rv_capacity'], capacity)
         source = HEAP_BASE + 0x600000
         for i in range(2048):
@@ -694,7 +704,7 @@ def run_tests(module_path):
             source = HEAP_BASE + 0x100000
             h.write32(h.sym['rv_height'], 2160)
             h.write32(h.sym['raw12_single_pitch'], 6064)
-            h.write32(h.sym['rv_capacity'], 9_000_000)
+            h.write32(h.sym['rv_capacity'], capacity)
             h.write32(trace + (words - 7) * 4, 64)
             initial = h.call('rv_tear_scan', [0, source, parts, 0])
             check(initial == h.call('rv_source_hash_parts', [source, 0]), 'probe hash changed')
@@ -702,8 +712,8 @@ def run_tests(module_path):
             for offset in (540*6064+256, 1620*6064+768, 1080*6064+2880):
                 h.uc.mem_write(source + offset + 3, b'\x0a')
                 h.uc.mem_write(source + offset + 51, b'\x0b')
-            for code, length, state in ((0x42192c02, 12345, 3), (0, 12345, 0),
-                                        (0x42192c02, 0, 0), (0x42192c02, 9_000_001, 0)):
+            for code, length, state in ((0x42192c02, capacity, 3), (0, 12345, 0),
+                                        (0x42192c02, 0, 0), (0x42192c02, capacity + 1, 0)):
                 h.write32(h.sym['rv_direct_source'], source)
                 h.write32(h.sym['rv_direct_hash'], initial)
                 h.write32(h.sym['rv_desc'] + 25 * 4, length)

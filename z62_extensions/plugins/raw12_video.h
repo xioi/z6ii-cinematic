@@ -40,8 +40,8 @@ static z62_u32 rv_gap_write_pages;
 #define RV_SLOTS 10
 #define RV_UHD_SLOTS 4
 #define RV_UHD_MIN_SLOTS 2
-#if Z62_RAW12_VIDEO_UHD_9MB
-#define RV_UHD_PAYLOAD_BYTES 9000000u
+#if Z62_RAW12_VIDEO_UHD_10MB
+#define RV_UHD_PAYLOAD_BYTES 10000000u
 #define RV_UHD_TARGET_SLOTS 8u
 #endif
 #define RV_FILE_MAGIC 0x3153525au
@@ -676,8 +676,8 @@ static __attribute__((used,noinline)) z62_u32 rv_large_allocate_slots(
     return rv_large_allocate_range(slots,slots,input_bytes,output_size,output_prefix,output_alignment);
 }
 
-#if Z62_RAW12_VIDEO_UHD_9MB
-static __attribute__((used,noinline)) z62_u32 rv_uhd_allocate_9mb(z62_u32 prefix)
+#if Z62_RAW12_VIDEO_UHD_10MB
+static __attribute__((used,noinline)) z62_u32 rv_uhd_allocate_10mb(z62_u32 prefix)
 {
     const z62_u32 size=(RV_UHD_PAYLOAD_BYTES+prefix+RV_PAGE_BYTES-1u)&~(RV_PAGE_BYTES-1u);
     return rv_large_allocate_range(RV_UHD_MIN_SLOTS,RV_UHD_TARGET_SLOTS,0,size,prefix,RV_PAGE_BYTES);
@@ -2152,9 +2152,9 @@ static z62_u32 rv_start(void)
 #endif
     rv_output_pitch=rv_input_pitch;
     rv_capacity=rv_output_pitch*rv_height;
-#if Z62_RAW12_VIDEO_UHD_9MB
-    const z62_u32 use_9mb=rv_direct_uhd && rv_width==3840u && rv_height==2160u;
-    if(use_9mb) rv_capacity=RV_UHD_PAYLOAD_BYTES;
+#if Z62_RAW12_VIDEO_UHD_10MB
+    const z62_u32 use_10mb=rv_direct_uhd && rv_width==3840u && rv_height==2160u;
+    if(use_10mb) rv_capacity=RV_UHD_PAYLOAD_BYTES;
 #endif
     rv_frame_bytes=raw12_single_frame_bytes;
     rv_slot_input_bytes=rv_input_pitch*rv_height;
@@ -2209,9 +2209,9 @@ static z62_u32 rv_start(void)
 #if Z62_RAW12_VIDEO_DIRECT_SOURCE
     if(rv_direct_uhd) arena_input_bytes=0;
 #endif
-#if Z62_RAW12_VIDEO_UHD_9MB
-    if(use_9mb) {
-        large_slots=rv_uhd_allocate_9mb(output_prefix);
+#if Z62_RAW12_VIDEO_UHD_10MB
+    if(use_10mb) {
+        large_slots=rv_uhd_allocate_10mb(output_prefix);
         if(!large_slots) {
             rv_start_alloc_failure=3u;
             rv_release();
