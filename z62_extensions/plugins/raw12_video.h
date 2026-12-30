@@ -1200,23 +1200,73 @@ static z62_u32 rv_file_seq_loaded,rv_file_seq_saved;
 /* Sole caller is the capture worker, before it has started a movie. Keep the
  * scratch file, allocation and accounting separate from the ZRV writer. */
 enum { RV_WARM_OK=1, RV_WARM_BUSY, RV_WARM_MODE, RV_WARM_NO_A, RV_WARM_FULL,
-       RV_WARM_MEMORY, RV_WARM_OPEN, RV_WARM_HEADER, RV_WARM_DATA, RV_WARM_CLOSE };
+       RV_WARM_MEMORY, RV_WARM_OPEN, RV_WARM_HEADER, RV_WARM_DATA, RV_WARM_CLOSE, RV_WARM_LOOKUP };
 enum { RV_WARM_STATUS, RV_WARM_INDEX, RV_WARM_TOTAL, RV_WARM_HEADER_TIME,
        RV_WARM_DATA_TIME, RV_WARM_CLOSE_TIME, RV_WARM_RC, RV_WARM_ACTUAL,
-       RV_WARM_CLOSE_RC, RV_WARM_OVERLAP, RV_WARM_WORDS };
+       RV_WARM_CLOSE_RC, RV_WARM_OVERLAP, RV_WARM_CLEAN_MAGIC, RV_WARM_CLEAN_STATUS,
+       RV_WARM_DELETE_RC, RV_WARM_CLEAN_TIME, RV_WARM_WORDS };
 static z62_u32 rv_warm[RV_WARM_WORDS];
+
+enum { RV_CLEAN_DELETED=1, RV_CLEAN_BUSY, RV_CLEAN_VERIFY, RV_CLEAN_ERROR, RV_CLEAN_UNCONFIRMED };
+enum { RV_WARM_FS_OK=0x043a0080u, RV_WARM_MISSING=0x043a0084u, RV_WARM_TAG=0x3157435au,
+       RV_WARM_BYTES=2u<<20 };
+
+static z62_u32 rv_warm_open_read(const char *path,z62_u32 *file)
+{
+    for(z62_u32 i=0;i<10;++i) ((volatile z62_u32 *)file)[i]=0;
+    RH_CALL(0x104d67a5,void,z62_u32 *,const char *)(file,path);
+    return RH_CALL(0x104d67a9,z62_u32,z62_u32 *,z62_u32,z62_u32)(file,0,0);
+}
+
+/* Only an explicit missing-path result permits creation. */
+static z62_u32 rv_warm_lookup(const char *path)
+{
+    z62_u32 file[10];
+    z62_u32 rc=rv_warm_open_read(path,file);
+    if(rc==RV_WARM_FS_OK && RH_CALL(0x104d6835,z62_u32,z62_u32 *)(file)!=RV_WARM_FS_OK)
+        return 0;
+    return rc;
+}
+
+static z62_u32 rv_warm_cleanup(const char *path,void *buffer,z62_u32 token)
+{
+    z62_u32 file[10],actual=0,verified=0;
+    if(RH_BYTE(RH_MOVIE_ACTIVE)) return RV_CLEAN_BUSY;
+    if(rv_warm_open_read(path,file)!=RV_WARM_FS_OK) return RV_CLEAN_VERIFY;
+    if(!file[7] && file[6]==RV_PAGE_BYTES+RV_WARM_BYTES) {
+        struct { z62_u32 kind; void *buffer; z62_u32 capacity; } req={1u,buffer,512u};
+        RH_CALL(0x1034bde9,void,void *,z62_u32)(buffer,512u);
+        z62_u32 rc=RH_CALL(0x104d6927,z62_u32,z62_u32 *,void *,z62_u32,z62_u32 *)(file,&req,512u,&actual);
+        RH_CALL(0x1034bde9,void,void *,z62_u32)(buffer,512u);
+        const volatile z62_u32 *tag=buffer;
+        verified=rc==RV_WARM_FS_OK && actual==512u && tag[0]==RV_WARM_TAG &&
+                 tag[1]==token && tag[2]==rv_warm[RV_WARM_INDEX];
+    }
+    if(RH_CALL(0x104d6835,z62_u32,z62_u32 *)(file)!=RV_WARM_FS_OK || !verified)
+        return RV_CLEAN_VERIFY;
+    if(RH_BYTE(RH_MOVIE_ACTIVE)) return RV_CLEAN_BUSY;
+    /* Native type 0x13, without the attribute-changing retry of 0x104d69af. */
+    rv_warm[RV_WARM_DELETE_RC]=RH_CALL(0x105c18ed,z62_u32,const char *)(path);
+    if(rv_warm[RV_WARM_DELETE_RC]) return RV_CLEAN_ERROR;
+    if(RH_BYTE(RH_MOVIE_ACTIVE) || rv_warm_lookup(path)!=RV_WARM_MISSING)
+        return RV_CLEAN_UNCONFIRMED;
+    return RV_CLEAN_DELETED;
+}
 
 static z62_u32 rv_cfb_warmup_write(void)
 {
-    enum { bytes=2u<<20, request=bytes+RV_PAGE_BYTES-1u };
+    enum { bytes=RV_WARM_BYTES, request=bytes+RV_PAGE_BYTES-1u };
     char path[]="A:\\Z62W000.BIN";
     if(!raw12_export_exists("A:\\Z62APP.BIN")) return RV_WARM_NO_A;
-    for(z62_u32 i=0;;++i) {
-        if(i>=16u) return RV_WARM_FULL;
+    z62_u32 index=0;
+    for(;;++index) {
+        if(index>=16u) return RV_WARM_FULL;
         if(RH_BYTE(RH_MOVIE_ACTIVE)) return RV_WARM_BUSY;
-        path[8]='0'+i/10;
-        path[9]='0'+i%10;
-        if(!raw12_export_exists(path)) break;
+        path[8]='0'+index/10;
+        path[9]='0'+index%10;
+        z62_u32 rc=rv_warm_lookup(path);
+        if(rc==RV_WARM_MISSING) break;
+        if(rc!=RV_WARM_FS_OK) return RV_WARM_LOOKUP;
     }
     if(RH_BYTE(RH_MOVIE_ACTIVE)) return RV_WARM_BUSY;
     if(RH_CALL(0x1034c2b7,z62_u32,z62_u32)(0)<request+RV_OPTIONAL_POOL_RESERVE ||
@@ -1225,14 +1275,23 @@ static z62_u32 rv_cfb_warmup_write(void)
     if(!owner) return RV_WARM_MEMORY;
     void *buffer=(void *)(((z62_u32)owner+RV_PAGE_BYTES-1u)&~(RV_PAGE_BYTES-1u));
     for(z62_u32 i=0;i<bytes/4u;++i) ((volatile z62_u32 *)buffer)[i]=0;
+    z62_u32 token=RH_WORD(RV_TICK);
+    volatile z62_u32 *tag=buffer;
+    tag[0]=RV_WARM_TAG; /* ZCW1 */
+    tag[1]=token;
+    tag[2]=index;
     RH_CALL(0x1034bdad,void,void *,z62_u32)(buffer,bytes);
     z62_u32 status=RV_WARM_BUSY;
     if(RH_BYTE(RH_MOVIE_ACTIVE)) goto release;
     int file=RH_CALL(0x105c1897,int,const char *,z62_u32)(path,0);
     if(file<0) { status=RV_WARM_OPEN; goto release; }
-    rv_warm[RV_WARM_INDEX]=(path[8]-'0')*10u+path[9]-'0';
+    rv_warm[RV_WARM_INDEX]=index;
     for(z62_u32 i=0;i<2;++i) {
         if(RH_BYTE(RH_MOVIE_ACTIVE)) { status=RV_WARM_BUSY; break; }
+        if(i) {
+            tag[0]=tag[1]=tag[2]=0;
+            RH_CALL(0x1034bdad,void,void *,z62_u32)(buffer,64u);
+        }
         z62_u32 count=i ? bytes : RV_PAGE_BYTES;
         z62_u32 actual=0,begin=RH_WORD(RV_TICK);
         z62_u32 rc=RH_CALL(0x104739c9,z62_u32,int,const void *,z62_u32,z62_u32 *)(file,buffer,count,&actual);
@@ -1246,6 +1305,11 @@ static z62_u32 rv_cfb_warmup_write(void)
     rv_warm[RV_WARM_CLOSE_RC]=RH_CALL(0x105c1749,z62_u32,int)(file);
     rv_warm[RV_WARM_CLOSE_TIME]=RH_WORD(RV_TICK)-close_start;
     if(status==RV_WARM_OK && rv_warm[RV_WARM_CLOSE_RC]) status=RV_WARM_CLOSE;
+    if(status==RV_WARM_OK) {
+        z62_u32 start=RH_WORD(RV_TICK);
+        rv_warm[RV_WARM_CLEAN_STATUS]=rv_warm_cleanup(path,buffer,token);
+        rv_warm[RV_WARM_CLEAN_TIME]=RH_WORD(RV_TICK)-start;
+    }
 release:
     RH_CALL(0x1034c23fu,void,void *)(owner);
     return status;
@@ -1254,6 +1318,7 @@ release:
 static __attribute__((noinline)) void rv_cfb_warmup_step(z62_u32 volume,z62_u32 suppress)
 {
     if(rv_warm[RV_WARM_STATUS]) return;
+    rv_warm[RV_WARM_CLEAN_MAGIC]=0x31444352u; /* RCD1 */
     rv_warm[RV_WARM_INDEX]=0xffffffffu;
     if(RH_BYTE(RH_MOVIE_ACTIVE) || __atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) || rv_start_attempted) {
         rv_warm[RV_WARM_STATUS]=RV_WARM_BUSY;

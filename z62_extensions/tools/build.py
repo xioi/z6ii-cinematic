@@ -51,7 +51,7 @@ def main():
     parser.add_argument('--raw12-video-write-chunk', type=int, choices=(1048576, 2097152, 4194304), default=2097152,
                         help='maximum bytes per RAW-video file write call (default: 2097152)')
     parser.add_argument('--raw12-video-cfb-warmup-probe', action='store_true',
-                        help='TEST: write one 4 KiB + 2 MiB A: scratch file in standby before first RAW capture')
+                        help='TEST: write, verify and remove a 4 KiB + 2 MiB A: scratch file in standby')
     parser.add_argument('--raw12-video-startup-probe', action='store_true',
                         help='TEST: trace the first 12 RAW file writes and synchronous NVMe requests in MXD1')
     parser.add_argument('--raw12-video-mxic-test', action='store_true',

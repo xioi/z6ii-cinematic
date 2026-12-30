@@ -147,6 +147,11 @@ class Zrv10Tests(unittest.TestCase):
         warm = parse()['startup_writes']['cfb_warmup']
         self.assertEqual((warm['status'], warm['file'], warm['payload_ms']), ('ok', 'Z62W003.BIN', 6))
         self.assertEqual((warm['total_ms'], warm['header_ms'], warm['close_ms']), (10, 1, 2))
+        self.assertNotIn('cleanup', warm)
+        for code, label, rc in [(1, 'deleted', 0), (3, 'verify_failed', None), (4, 'delete_failed', 7)]:
+            struct.pack_into('<4I', data, page + 507 * 4, 0x31444352, code, rc or 0, 96000)
+            warm = parse()['startup_writes']['cfb_warmup']
+            self.assertEqual((warm['cleanup'], warm['delete_rc'], warm['cleanup_ms']), (label, rc, 2))
         struct.pack_into('<2I', data, page + 497 * 4, 4, 0xffffffff)
         warm = parse()['startup_writes']['cfb_warmup']
         self.assertEqual((warm['status'], warm['file']), ('no_module_on_a', None))

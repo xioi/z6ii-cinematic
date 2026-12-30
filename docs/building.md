@@ -127,7 +127,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-hook-priority N` | 覆盖采集 worker 任务优先级（0 保持模板值；当前 C1.70 模板 0x10005/AUTOOP 为 12） | 数值越小优先级越高；需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-priority N` | 覆盖 card writer 任务优先级（0 保持模板值） | 需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-core {1,2}` | card writer 任务核心（默认 1；已验证构建用 2） | 需 `--raw12-video` 或 `--write-zrv-bench` |
-| `--raw12-video-cfb-warmup-probe` | 待机时尝试在 A 卡新建一个 4096 B + 2 MiB 测试文件，默认关闭，V034 首录短测通过 | 依赖 `--raw12-video-startup-probe` 和 `--raw12-video-uhd-10mb`，与双槽、内存池探针、写速基准和待机录制测试互斥 |
+| `--raw12-video-cfb-warmup-probe` | A 卡待机预写 4096 B + 2 MiB，回读确认后尝试删除本次文件。默认关闭，V034 预写通过，自动清理待测 | 依赖 `--raw12-video-startup-probe` 和 `--raw12-video-uhd-10mb`，与双槽、内存池探针、写速基准和待机录制测试互斥 |
 | `--raw12-video-startup-probe` | 首 12 次分块写入及同栈同步提交计时，复用 ZRV 的 MXD1 页，已读出 V032 和 V033 | 依赖 `--raw12-video-mxic-test`、`--raw12-video-mxic-window`、`--raw12-video-source-trace` 和 `--raw12-video-direct-write` |
 | `--raw12-video-mxic-test` | 只读记录 RAW 写卡时 MXIC 寄存器状态 | 只与 `--raw12-video` 一起使用，不修改 MXIC |
 | `--raw12-video-hplus-table` | 只读快照候选 H+ 模式表及其配置块 | 需要 `--raw12-video` 和 `--raw12-video-mxic-test` |

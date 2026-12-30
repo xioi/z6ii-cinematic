@@ -282,13 +282,19 @@ def read_startup_writes(data, offset):
         (status, index, total, header, payload, close, rc, actual, close_rc, active) = struct.unpack_from(
             '<10I', data, offset + 497 * 4)
         states = ('pending', 'ok', 'busy', 'mode', 'no_module_on_a', 'names_used',
-                  'memory', 'open', 'header', 'payload', 'close')
+                  'memory', 'open', 'header', 'payload', 'close', 'lookup')
         result['cfb_warmup'] = dict(
             status=states[status] if status < len(states) else f'unknown_{status}',
             file=None if index == 0xffffffff else f'Z62W{index:03d}.BIN',
             total_ms=round(total / 48000, 3), header_ms=round(header / 48000, 3),
             payload_ms=round(payload / 48000, 3), close_ms=round(close / 48000, 3),
             last_write_rc=rc, last_write_bytes=actual, close_rc=close_rc, movie_active_after=active)
+        magic, cleanup, delete_rc, ticks = struct.unpack_from('<4I', data, offset + 507 * 4)
+        if magic == 0x31444352:  # RCD1
+            states = ('skipped', 'deleted', 'busy', 'verify_failed', 'delete_failed', 'unconfirmed')
+            result['cfb_warmup'].update(
+                cleanup=states[cleanup] if cleanup < len(states) else f'unknown_{cleanup}',
+                delete_rc=delete_rc if cleanup in (1, 4, 5) else None, cleanup_ms=round(ticks / 48000, 3))
     return result
 
 

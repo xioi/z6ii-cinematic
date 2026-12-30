@@ -121,6 +121,9 @@ class WarmupHarness(CheckpointHarness):
         self.case = case
         self.pool_limits = [3 << 20 if case == 'memory' else 8 << 20, 0]
         self.created = []
+        self.deleted = []
+        self.header = None
+        self.checked = False
         self.writes = []
         self.owner = self.pool_alloc_next + 32
         self.pool_alloc_next = self.owner
@@ -134,14 +137,47 @@ class WarmupHarness(CheckpointHarness):
             return
         result = 0
         if address == 0x104d67a8:
-            if self.case != 'missing' and (len(self.files) <= 2 or self.case == 'full'):
+            name = self.files[-1]
+            result = 0x043a0084
+            if name == br'A:\Z62APP.BIN':
+                result = 0x043a0080 if self.case != 'missing' else 0x043a0084
+            elif self.case == 'lookup':
+                result = 0x043a0089
+            elif self.case == 'full' or name == br'A:\Z62W000.BIN':
                 result = 0x043a0080
+            elif name in self.created and (not self.deleted or self.case == 'remains'):
+                result = 0x043a0080
+                self.write32(uc.reg_read(UC_ARM_REG_R0) + 24, 2101248 + int(self.case == 'size'))
+        elif address == 0x104d6834:
+            result = 0x043a0080 if not (self.checked and self.case == 'read_close') else 0x043a0089
+        elif address == 0x104d6926:
+            if self.closed != [37] or self.files[-1] != self.created[0] or self.deleted:
+                raise AssertionError('incorrect verification order or file')
+            dst = self.read32(uc.reg_read(UC_ARM_REG_R1) + 4)
+            if uc.mem_read(dst, 512) != bytes(512):
+                raise AssertionError('old marker still in buffer before verification')
+            uc.mem_write(dst, bytes(512) if self.case == 'tag' else self.header[:512])
+            self.write32(uc.reg_read(UC_ARM_REG_R3), 512 - int(self.case == 'read_short'))
+            self.checked = True
+            if self.case == 'late':
+                self.write32(ACTIVE, 1)
+            result = 0x043a0080 if self.case != 'read_error' else 0x043a0089
+        elif address == 0x105c18ec:
+            if not self.checked or self.read32(ACTIVE):
+                raise AssertionError('delete before verification or during recording')
+            self.deleted.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R0), 14)))
+            self.write32(TICK, self.read32(TICK) + 48000)
+            result = 9 if self.case == 'delete_error' else 0
         elif address == 0x105c1896:
             self.created.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R0), 14)))
             result = 0xffffffff if self.case == 'open' else 37
         elif address == WRITE:
             data, count = uc.reg_read(UC_ARM_REG_R1), uc.reg_read(UC_ARM_REG_R2)
-            if data % 4096 or uc.mem_read(data, count) != bytes(count) or uc.reg_read(UC_ARM_REG_R0) != 37:
+            expected = bytes(count)
+            if count == 4096:
+                expected = struct.pack('<3I', 0x3157435a, 0xffff0000, 1) + bytes(count - 12)
+                self.header = expected
+            if data % 4096 or uc.mem_read(data, count) != expected or uc.reg_read(UC_ARM_REG_R0) != 37:
                 raise AssertionError('invalid warmup data or handle')
             self.writes.append(count)
             self.write32(TICK, self.read32(TICK) + 48000 * len(self.writes))
@@ -160,8 +196,12 @@ class WarmupHarness(CheckpointHarness):
 
 
 def check_warmup(path):
-    for case, status in dict(ok=1, active=2, race=2, sd=3, mov=3, missing=4, full=5,
-                             memory=6, open=7, short=8, error=9, close=10).items():
+    cleanup = dict(ok=1, late=2, tag=3, size=3, read_error=3, read_short=3, read_close=3,
+                   delete_error=4, remains=5)
+    cases = dict(active=2, race=2, sd=3, mov=3, missing=4, full=5, memory=6, open=7, short=8,
+                 error=9, close=10, lookup=11)
+    cases.update(dict.fromkeys(cleanup, 1))
+    for case, status in cases.items():
         h = WarmupHarness(path, case)
         step = 'rv_cfb_warmup_step'
         if case == 'ok':
@@ -174,17 +214,23 @@ def check_warmup(path):
         h.write32(ACTIVE, 0)
         h.call(step, [1, 1])
         row = struct.unpack('<10I', h.uc.mem_read(h.sym['rv_warm'], 40))
-        if row[0] != status or (case == 'ok' and row != (1, 1, 144000, 48000, 96000, 0, 0, 2097152, 0, 0)):
+        if row[0] != status or (case == 'ok' and row != (1, 1, 192000, 48000, 96000, 0, 0, 2097152, 0, 0)):
             raise AssertionError((case, row))
         if h.files and h.files[0] != br'A:\Z62APP.BIN':
             raise AssertionError(h.files)
         if case in ('sd', 'mov', 'active') and h.files:
             raise AssertionError((case, h.files))
-        opened = case in ('ok', 'race', 'short', 'error', 'close')
+        attempted = case in ('ok', 'delete_error', 'remains')
+        meta = struct.unpack('<4I', h.uc.mem_read(h.sym['rv_warm'] + 40, 16))
+        if meta != (0x31444352, cleanup.get(case, 0), 9 if case == 'delete_error' else 0, 48000 * attempted):
+            raise AssertionError((case, meta))
+        if h.deleted != (h.created if attempted else []):
+            raise AssertionError((case, h.deleted))
+        opened = case in cleanup or case in ('race', 'short', 'error', 'close')
         allocated = opened or case == 'open'
         if h.created != ([br'A:\Z62W001.BIN'] if allocated else []) or h.closed != ([37] if opened else []):
             raise AssertionError((case, h.created, h.closed))
-        if h.writes != ([4096] * opened + [2 << 20] * (case in ('ok', 'error', 'close'))):
+        if h.writes != ([4096] * opened + [2 << 20] * (case in cleanup or case in ('error', 'close'))):
             raise AssertionError((case, h.writes))
         if h.pool_calls.count(('release', h.owner)) != int(allocated):
             raise AssertionError((case, h.pool_calls))
