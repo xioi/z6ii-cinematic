@@ -2646,3 +2646,146 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 ### PR #11 独立合入版本的验证（2026-12-29）
 
 为跳过 draft PR #10，#11 回退了实验性 ZRV 时间码及双 EXPEED 6 文档，使分支可直接基于 `origin/master` 合入。独立版本通过 37 项 Python 单元测试、12 项 Rust 测试、8 组三语构建与文本检查，以及 release、nightly+locale 和独立无配置菜单波形构建。最终 nightly+locale 为 `artifacts/sync-z63c/independent-nightly-locale/Z62APP.BIN`，130,496 B，SHA-256 `91ab3550fc1225a2415fa493998e22176649b3e0e68564c6f2be1894cc606faf`；OpenGate、OpenGate MOV、焦距和三语均启用。时间码和双核文档仍只保留在 #10，不属于 #11 的合入内容。
+
+## 4K RAW 直连与动态槽测试记录（Z6II C 1.70）
+
+以下为上游 4K RAW 开发分支的原始实验记录。相机样片、诊断模块及其哈希对应当时的 ZRV v14 构建。本仓库迁移保留 ZRV v13，迁移后的模块尚未在真机复测。
+
+**4K24 RAW 大槽扫描补入 class 80 与租约 token 修正（2026-12-29，构建/回归通过，真机待验证）。** 基于 HEAD `e9570a4` 继续处理 2026-12-21 的 `RVS003 reason=0x3002`。旧 large-slot 代码把 class 表扫描硬编码为 0–63；同固件 OG27 的 `pools18.h` 则把 class `0x50`（80）列为原生分配首选之一，并通过同一个 `0x10299f75/0x10299e4b/0x10299ec1` 接口租用。旧扫描因此存在明确遗漏，但 OG27 证据不能直接证明 class 80 在 4K24 模式下有足够空闲容量。
+- **静态契约复核：** Z6II C1.70 主模块（SHA-256 `7b85aa96ea25d6b23481627313082476619ccb4dd3634a585de4ed896d350071`）的 `0x10299f1c` 查询按 class 表 `+0x2f28` 选择后端；`0x10299e4a` 把首参数作为 token 写入返回句柄元数据，不是输出指针。旧 arena 代码却传入 `rv_arena_tokens[rv_arena_count]` 的零值，现已改为对应元素地址。普通逐槽分配继续使用原 0–63 范围；仅 UHD arena 扩为 0–80，并优先 class 80。
+- **诊断兼容：** `tools/analyze_zrv_source.py` 的 class 日志上限同步扩到 80，并新增 class 80/越界 81 的解析测试。RST/RVS 记录结构未改变。
+- **回归证据：** 新 Unicorn 用例只提供 class 80 时，旧模块 `7405a0f13e5560975bafd2ce94488955e4527e58e907aca3595c55c3d2773e69` 返回 0 槽；新模块切出 10 对输入/输出缓冲，三个 arena 租约收到 `rv_arena_tokens[0..2]` 的不同地址并全部归还。既有 mode-0/mode-1 切分、容量不足释放、普通 class/generic 路径测试继续通过。生成头检查、Python 编译、52 项单元测试和 `git diff --check` 通过。
+- **构建：** `artifacts/raw12-4k24-class80/Z62APP.BIN` 55,184 B，SHA-256 `30d135e81e32d1b8f0bce9496518db87438fb08ba533beb106ecf580ca1488a6`；release 组合 `artifacts/raw12-4k24-class80-release/Z62APP.BIN` 94,972 B，SHA-256 `e19857bc20f02bb3cb021d7c8e7d8481c3e7ea90c4f2c6a164c326c6cd090e77`。候选完整参数和上机步骤见 `artifacts/raw12-4k24-class80/README.md`。
+- **未解决边界：** 尚未在真机 4K24 验证 class 80 的 query/alloc 是否成功，也未验证 4K DMA、NEF 编码、写卡和停录。下一轮先短录 2–3 秒；只有 RST/RVS 显示 `arena/class/80` 且生成可解码 ZRV，才能证明该修复越过本次分配失败点。
+
+
+**4K24 class-80 候选 RVS 结果与两槽混合 arena 修复（2026-12-29，构建/回归通过，真机待复测）。** 卡上 `Z62APP.BIN` SHA-256 为 `30d135e81e32d1b8f0bce9496518db87438fb08ba533beb106ecf580ca1488a6`，确认运行的是上一版 class-80 候选。新 `RVS000.BIN`（已保存为 `artifacts/raw12-4k24-2slot/RVS000-class80.BIN`，SHA-256 `fba486e3cbf24f9449823ac6734da161101a18bd1773b211428b752cc8a91b14`）仍为 `reason=0x3002`、`startup_allocation_failure=4`、`active_slots=1`。日志只有 class 45 两次和 class 15 一次成功的 arena 租约，没有 class 80 成功项；现有日志不能区分 class 80 是 query 为 0、alloc 失败还是校验拒绝。
+- **直接失败点：** arena 凑不满 10 槽后释放上述三块；回退中 slot1 input 从 class 15、output 从 generic pool0 成功，slot2 input 申请 13,098,303 B 时 pool0 只剩 2,421,288 B、最大块 2,414,144 B，返回 `0x3002`。这次证据说明仅扩大 class 扫描没有越过真机分配失败，同时表明旧“全 10 槽或全部释放”的策略浪费了已经取得的容量。
+- **修复：** UHD 改用 `RV_UHD_SLOTS=2`；`rv_active_slots` 成为采集选槽、READY 选择、写队列深度和停录检查的实际槽数。`rv_arena_new()` 在 class 无可租块后从 generic pool0/1 申请一个请求块并纳入 arena；`rv_large_release()` 按 handle/raw 分别走 `0x10299ec1` 或 `0x1034c23f`。两槽普通回退也会补充分配 source trace，避免成功启动后收尾误写 `0x3002`。class 80 扫描和 token 地址修正保留，1080p 普通首选顺序不变。
+- **失败尝试：** 可变槽数首次构建因 `% rv_active_slots` 引入未提供的 `__aeabi_uidivmod` 而链接失败；候选选槽与下一轮槽号改为至多一次减法/清零回绕后构建通过。
+- **回归：** 新增与 RVS 资源形态对应的 Unicorn 场景：两个 class 45 块、一个 class 15 块，再由 generic arena 补一块，成功切出 2 槽并分别归还 class/generic 租约；class-80、10 槽 mode-0/mode-1 和禁用 generic 后的容量不足清理也通过。候选与 release 均通过 class-pool Unicorn；52 项 Python 测试、生成头、Python 编译及 `git diff --check` 通过。
+- **构建：** `artifacts/raw12-4k24-2slot/Z62APP.BIN` 55,568 B，SHA-256 `9291f225238ac098926f7e327c0dbc00902aa4eb183ba7a6d875b975f5b88fe7`；release `artifacts/raw12-4k24-2slot-release/Z62APP.BIN` 95,356 B，SHA-256 `95c0bb3b4450cad7532dae2138b13190288632182416ca9fe9ca7bdd2e493bf1`。完整参数和短录步骤见候选 README。真机需确认 RST `active_slots=2`、ZRV 可解码及停录正常；两槽在 4K24 长尾下的回压和丢帧仍待实测。
+
+
+**4K24 完整 class 范围与录像状态 P4K v3 探针（2026-12-29，静态核对/构建/测试通过，真机待测）。** 继续查找比两槽混合方案更多的大池容量。主模块 `0x1030341e..0x10303434` 遍历描述符指针表，非空项取 `descriptor+0x10` 为 base 并调用 `0x10299cda(descriptor,class)`；循环结束比较为 `cmp r4,#0x53`，所以有效注册范围是 **class 0–82（83 个）**。`0x10299cca` 的 100 次循环初始化锁，不能当作 class 数。此前 64/81 范围均未覆盖完整注册表，本次 UHD arena 和日志解析上限改为 83，普通逐槽首选顺序不变。
+- **旧真机 P40000 中已有的大块描述符：** class 48=92,274,688 B、55=74,649,600 B、57=59,163,136 B、56=49,766,400 B、52=37,748,736 B、46=201,326,592 B、44=781,701,120 B；它们在该次 4K24 待机采样中 query/free 均为 0，class 44 另为 disabled=1。这些数值证明池布局中存在大块，不证明当前可租。OG27 的 `pools18.h` 使用 class 80/0/44；class 44 的 `0x1029a0f5` 子租约也经过 disabled 检查，因此不能绕过旧探针状态直接启用。
+- **采样状态修正：** P40000 待机时 class 45 query 为 0，而本次开录后的 RVS 在同一 class 上连续得到 free 2→1 并成功租约，证明待机布局不能替代录像状态。P4K v3 因此等待 `MOVIE_ACTIVE=1` 后采样，不启动 ZRV；对 disabled=0、size 足够且 query 非零的 class 做一次 `0x10299e4b` 试租，记录 handle/q/raw/allocated 后立即 `0x10299ec1` 归还。
+- **格式与工具：** P4K v3 magic `0x334b3450`，83×20 个 class 字加原扩展区，共 6,992 B；`tools/analyze_p4k_probe.py` 兼容 v1/v2/v3，新增 `tests/test_p4k_probe.py` 覆盖 class 82、试租字段、扩展区、旧版本与截断拒绝。旧 v1 真机 P40000 重新解析通过。
+- **构建：** 完整扫描两槽候选 `artifacts/raw12-4k24-class83-2slot/Z62APP.BIN` 55,568 B，SHA-256 `7b24f9ab9134c1d61df47cb9137482b9dd66fd2552899fe3e8390f6fca069299`；录像状态探针 `artifacts/raw12-4k83-probe/Z62APP.BIN` 36,112 B，SHA-256 `9f6a336f74c62f329d4cab78265f69c40dccdd6adcb80736549d4be7d34b02b3`；release 为 95,356 B，SHA-256 `616198acc648239ad38d404e18afc84acdebc5e9521d18ebcb7930ffb03e9153`。55 项 Python 测试、候选/release class-pool Unicorn、生成头、Python 编译及 `git diff --check` 通过。探针上机步骤见其 README；取得录像状态 P4K 前，class 81/82 以及上述大块类的实际可用性仍未判定。
+
+
+**P4K v3 真机结果发现 class 82，紧凑 UHD 四槽候选（2026-12-29，构建/回归通过，真机待复测）。** 用户回传录像状态 `P4K000.BIN`（6,992 B，SHA-256 `bfb6e3361043142562a33cc88443a8e31ffe3fea78a9208cec566b3b7fe1b12d`，已保存到 `artifacts/raw12-4k24-class82-4slot/`）。class 82 base `0x82500000`、mode 0、disabled 0，`query_req=query0=4`；试租返回 raw `0x82500000`、allocated `25,746,432` B，`free_rc=1`、flags `0x3f`，证明四个块在采样时可由现有 API 租用和归还。class 45 仍有 2 块，class 15 试租实际返回 13,836,288 B；class 80/81 无可用记录，48/52/55/56/57 query 均为 0。
+- **容量关键：** 原 6064 行距的一对输入/输出实际为 26,197,248 B，超过 class-82 单块 450,816 B。UHD 私有槽改为 3840×12/8=5760 的紧凑行距后，输入 12,441,600 B、含帧头及页对齐的输出区 12,443,648 B，一对 24,885,248 B，单块余量 861,184 B；四个 class-82 块因此可容纳完整 4 槽。
+- **实现：** `rv_input_pitch` 现在表示私有槽/NEF 行距，原厂预览几何、源采样和裁切偏移继续使用 `raw12_single_pitch=6064`；raster DMA 显式使用 source pitch 6064、destination pitch 5760，NEF 输入/输出 pitch 为 5760。ZRV header 的源 pitch 仍写 6064。arena 首选 class 82，UHD 目标 `RV_UHD_SLOTS=4`，失败后再调用既有混合 arena 尝试 `RV_UHD_MIN_SLOTS=2`。1080p/OpenGate 仍使用原行距与 10 槽路径。
+- **回归：** 新增按 P4K 真实 class-82 数量、地址和紧凑尺寸执行构建后 ARM `rv_large_allocate_slots` 的用例：4 对输入/输出分别落在四块内，无 generic 分配，四个租约全部归还；两槽混合及其余 class-pool 用例继续通过。55 项 Python 测试、生成头、Python 编译、候选/release class-pool Unicorn 和 `git diff --check` 通过。
+- **构建：** `artifacts/raw12-4k24-class82-4slot/Z62APP.BIN` 55,632 B，SHA-256 `676ece4b615c3b32dccfec892630e3ac5c1b149fb76a7cd64d5e62c75584fd0d`；release `artifacts/raw12-4k24-class82-4slot-release/Z62APP.BIN` 95,356 B，SHA-256 `36b14a67737f6dd373f948bfa64268020336a09ccf27fa17716aef9fad8cb74f`。探针容量计算同步为紧凑尺寸，重建 `artifacts/raw12-4k83-probe/Z62APP.BIN` SHA-256 `7d3a642f266d1dd25a2a434bc5cf4512c89ac95137963506767eb356c6193ca9`。候选短录步骤见其 README；非等行距 DMA、紧凑 NEF 和 4K 连续写卡仍须真机验收。
+
+
+**紧凑 4K24 首次 ZRV/DNG 产出与两槽回退边界（2026-12-29，真机录制和实际转换通过）。** 卡上模块 SHA-256 `676ece4b615c3b32dccfec892630e3ac5c1b149fb76a7cd64d5e62c75584fd0d` 与 class-82 紧凑候选一致。生成 `Z62V020.ZRV` 230,326,336 B，SHA-256 `d1ade0b07c5fbf04a3571c6b92aa4c71bd2fd5423f215570a99a8a0b5b12683c`；当前 Rust `zrv-converter --probe` 读取为 ZRV v14、88 条时间轴记录、35 个有效且互异的 RAW payload、53 个缺帧（60.23%）、end_reason=2、PCM 165,816 样本。实际转换前 3 个位置成功，输出 2 个有效帧加 1 个复制补帧；报告为源 4042×2274/pitch 6064、帧 3840×2160、crop (64,56)、24000/1001 fps、12-bit、RGGB，DNG 为 16-bit 未压缩容器。输出保存在 `artifacts/raw12-4k24-class82-4slot/convert-check/`。
+- RST v24 显示 `active_slots=2`、startup_allocation_failure=0，成功写入按槽 0/1 为 18/17；分配日志为 class 45×2、class 15、generic pool0/1，未出现 class 82 成功项。因此本次证明的是**紧凑 4K24 两槽混合回退链路和转换可用**，不能记为 class-82 四槽已生效；class 82 在完整 arena 校验中的拒绝原因仍待查。
+- 当前文件缺帧率较高，转换默认 duplicate-previous 会按 88 帧时间轴补帧；只需 35 个有效源帧时使用 `--dropped-frames skip`。GUI 为 `zrv_converter/target/release/zrv-converter-gui`，CLI 为同目录 `zrv-converter`，均已用该真机文件实际解析/转换。
+
+
+**Z62V020 的 4K24 SD 缺帧归因（2026-12-29，真机 ZRV/RST 配对）。** 配对输入 `Z62V020.ZRV`（SHA-256 `d1ade0b07c5fbf04a3571c6b92aa4c71bd2fd5423f215570a99a8a0b5b12683c`）与 RST（SHA-256 `2d0913877b00c22095ef53e9b35e1e37dbb4fa158e29a6c1954f5dda5abdf578`）。88 条时间轴中 35 有效、53 缺帧；53 个缺帧都有 trace，结果均为 `0x3309`，所选槽状态均为 WRITING。另有 1 次时间轴外 `0x3309` 和 4 次时间轴外 `0x3308`，与 93 attempts = 35 成功 + 54 槽忙 + 4 门控相符。35 个有效帧都来自通知对应的上一前端槽，capture_error=0，没有重复 payload。
+- **耗时：** DMA call 中位 21.95 ms（p95 29.92），NEF submit→callback 中位 30.66 ms（p95 44.46）；单帧 23.976 fps 预算 41.708 ms。实际写入中位 96.72 ms（p95 120.08、max 124.48），均值 98.85 ms，显著超过帧预算。READY→write 中位 63.0 ms，event→capture 中位 13.75 ms，体现写卡回压。
+- **吞吐：** 35 帧 NEF payload 共 229,362,972 B，平均 6,553,228 B；该平均值在 23.976 fps 下需要约 157.12 MB/s。card_call 合计 3.44385 s，对应约 66.60 MB/s；stream write_total=3.643 s，相对 3.670 s 时间轴写忙约 99.26%。有效帧率约 9.536 fps。RST volume=B，确认本次 ZRV 走 SD。
+- **结论与优先级：** 直接原因是 SD 持续写吞吐低于实际压缩 4K24 需求，两槽占满后以 `0x3309` 丢帧；增加槽位只能吸收短时抖动，不能弥补约 2.36 倍的持续耗时差。下一轮优先改用 A 卷 CFexpress，再评估 class-82 四槽和写块调优。SD 上单纯增加槽位不足以承诺 23.976 fps。
+
+
+**Z62V015 的 4K24 CFB 约 17% 缺帧归因（2026-12-29，真机 ZRV/RST 配对）。** 输入为 `/Volumes/Untitled/Z62V015.ZRV`（1,660,940,352 B，SHA-256 `f85a680ea0f86765e4aed02d2bbd375a4804054893cd184555366c48c67265cd`）与 RST（SHA-256 `8a9e33d1ee002bfaeb68d960b95b92129d5a816f5775ca8a928ce44a6b3c9c2c`）。文件为 v14、3840×2160、24000/1001；279 条时间轴、232 个有效且互异 payload、47 缺帧，即 **16.85%**。47 个缺帧全部有 trace：`0x3309` 中所选槽 32 次为 WRITING、15 次为 ENCODING；另有 3 次时间轴外 `0x3308`，capture_error=0。
+- **CFB 平均值有余量：** 232 帧 payload 共 1,658,041,698 B，平均 7,146,731 B，对 23.976 fps 需求约 171.35 MB/s；card_call 合计 5.95612 s，对应约 278.34 MB/s。stream write_total=5.948 s，相对 11.6366 s 时间轴写忙约 51.11%。有效帧率约 19.94 fps。
+- **写入长尾：** write 中位 16.62 ms，但 p95=96.78 ms、max=118.33 ms；30/232 次超过 41.708 ms 帧预算，18/232 次超过两个帧周期。READY→write p95=67.81 ms，证明部分帧已在等待写槽。
+- **NEF 持续超预算：** submit→callback 中位 44.57 ms、均值 43.53 ms、p95=54.46 ms、max=62.35 ms；160/232 帧超过 41.708 ms。15 次 ENCODING 缺帧前一张有效帧的 NEF 中位约 48.85 ms。早期 24/25、36/37、48/49 等成对缺帧同时含 ENCODING/WRITING，符合编码超期后再叠加写回压。
+- **结论：** CFB 平均吞吐足够，当前缺帧由 NEF 持续超过帧预算与 CFB 偶发 2–3 帧周期写长尾共同造成，两槽对此余量不足。增加 class-82 四槽主要改善长尾吸收；要稳定 23.976 fps 还需先降低 NEF 中位耗时或提高压缩并发，再针对写长尾调写块/队列。
+
+
+**NEF 提速入口核对与无 H.264 并发对照候选（2026-12-29，构建通过，真机待测）。** 针对 Z62V015 的 NEF 中位 44.57 ms，复核原厂 `0x103b79e8` 每帧仍执行 acquire→配置→启动/等待→release→callback。`0x103b2556/0x103b25b2` 及相关 `0x103b29b0/0x103b29e8` 目前看到的是资源/时钟使能与互斥合同，没有找到可安全提高 RAW block 频率的参数。OG27 与 Z7II 参考同样保持单个 NEF job in flight，没有可直接移植的更快码表或并行压缩入口。因此本轮不盲改 Huffman、预测值或硬件控制字。
+- **低风险对照：** 构建 `artifacts/raw12-4k24-nef-standby/Z62APP.BIN`（55,504 B，SHA-256 `82d269cd89697096265442ae9b96340d98abe56b78d717607c0dbba350b4d496`），启用既有 `--raw12-video-standby-test`，在 4K24 视频待机时自动采集约 3 秒；原厂 H.264 录像未激活，NEF 作业、码表、预测值和 ZRV v14 不变。class-pool Unicorn 通过。上机行为与判读见同目录 README。
+- **判据：** 同场景若待机 NEF 中位显著低于正常录像 44.57 ms，再继续研究隔离 H.264 并发；若仍超过 41.708 ms，则重点转向 RAW block 硬件完成与原厂任务回调拆分。当前不把该对照构建宣称为已降低 NEF 耗时。
+
+
+**Z62V015 的 MOV 抑制状态纠正与下一轮对照（2026-12-29）。** 重新检查 CFB 卡，`DCIM/116YOREI/DSC_1274.MOV` 为 189,178,867 B，时间与 Z62V015 相同（17:17）；RST 没有 movie_sink 状态/丢弃字节记录。因此该段不是 Suppress MOV=On 的纯 ZRV 对照。后续直接使用正常 4K24 录像固件，设置 A(CFB)+Suppress MOV=On，保持场景并比较 NEF/写入耗时。`movie_sink.h` 只替换 MOV 文件 open/write/close 等接口，H.264 编码是否仍运行不能由该开关推定；若抑制后写入长尾改善而 NEF 中位仍超过 41.708 ms，再继续查 NEF 硬件/任务本身。此前“Z62V015 已启用 Suppress MOV”的临时假设作废。
+
+
+**Z62V016：CFB + Suppress MOV 后 4K24 达 98.99% 有效（2026-12-29，真机 ZRV/RST）。** 卡上模块 SHA-256 与紧凑候选 `676ece4b…` 一致。新文件 `Z62V016.ZRV` 1,322,831,936 B，SHA-256 `8d5033f9494f7f864acb54cda270d75e915ded17aea56b812e8cb216893c3f81`；RST SHA-256 `1a21b81da871b50fb0fb53e780381aba70277bfcffa6ad638c71da260cb63643`，已保存到候选目录。198 条时间轴中 196 有效、2 缺帧，有效帧率约 23.734 fps。两个缺帧均为 `0x3309/ENCODING`，没有 WRITING 缺帧；另有 3 次边界 `0x3308`，capture_error=0。
+- **抑制生效：** movie_sink installed=1/enabled=1/opens=1，discard=125,579,030 B；卡上最新 MOV 仍为 Z62V015 对应的 DSC_1274，没有本段新 MOV。active_slots=2，仍是混合两槽回退。
+- **写入改善：** write 中位 18.22 ms、均值 18.84 ms、p95 28.00 ms、max 36.01 ms；相对 Z62V015 的 p95 96.78/max 118.33 ms，长尾基本消失。stream write_total=3.526 s，占 8.258 s 时间轴约 42.70%。
+- **NEF 仍有边界：** 中位 41.136 ms、均值 39.834 ms、p95 49.625 ms、max 62.952 ms；相比 Z62V015 中位 44.573 ms有所改善，但 p95 仍高于 41.708 ms。DMA 中位 21.954 ms。抑制 MOV 已消除本次写入型缺帧，剩余两次是编码超期；后续可继续查 class-82 四槽以吸收编码抖动，或进一步降低 NEF 耗时。本次为约 8.26 秒短录，不外推长录稳定性。
+
+
+**NEF 调度降抢占对照候选（2026-12-29，构建/测试通过，真机待测）。** 继续针对 V016 的 NEF 中位 41.136 ms 和 2 次 ENCODING 缺帧。原厂资源/时钟函数没有暴露已确认的频率调节参数；第二 post `0x103b7bca` 只是投递后附加事件通知，不是已证实的压缩加速接口。NEON 已有真机不可用记录，改 Huffman/位深会影响现有码流或曾造成卡顿，本轮均不采用。
+- 候选 `artifacts/raw12-4k24-nef-schedule/Z62APP.BIN`（55,632 B，SHA-256 `5070420a8a4e5e487106515dfcda1a574306719b6b3feefd78853bb0be9a2d17`）仅把 RAW hook worker 从 priority 8 恢复为默认模板值（V016 模板为 12），card writer 仍 priority 10/core 2。NEF 作业、紧凑行距、class-82 四槽/两槽回退均不变。
+- 构建、55 项 Python 测试、class-pool Unicorn 和 `git diff --check` 通过。真机需确认 RST applied_priority=12，并在相近画面下对比 NEF、DMA、写入和有效率；收益尚未验证，不能由参数变化直接宣称 NEF 已提速。
+
+
+**NEF priority-12 对照未提速（2026-12-29，真机结果）。** `Z62V017.ZRV` 1,186,455,616 B，SHA-256 `439f085a7121a6d77114e364cc04ab50becb6fc17b78e1ac3a6e4c36341c5db6`；RST SHA-256 `89320df66c99fbc1dd016749d6e2a26e11e080e0b388fe743ebfc49657497db9`，保存于调度候选目录。卡上模块哈希与 `5070420a…` 一致，RST 明确 applied_priority=12，A 卷、Suppress MOV 生效、active_slots=2。
+- 174 条时间轴、171 有效、3 缺帧（98.28%），3 次均为 ENCODING；有效约 23.563 fps。NEF 中位 45.798 ms、均值 43.136 ms、p95 52.025 ms、max 72.041 ms，较 V016 的 41.136/49.625 ms 没有改善。write 均值 18.384 ms、p95 26.323 ms，整体仍无明显写入回压。
+- DMA 中位从 V016 的 21.954 ms 降至 18.085 ms，说明调度改变对采集有收益，但对 NEF 为负收益。画面复杂度并非严格受控（本段所需码率约 166.11 MB/s，V016 约 161.58 MB/s），但本次没有支持 priority 12 可降低 NEF 的证据。后续继续使用 priority 8，不再把单纯降低 hook 优先级作为 NEF 提速路径。
+
+
+**4K24 非 NEF 路径耗时拆分（2026-12-29，基于 V016 的 196 个有效帧）。** 每帧预算 41.708 ms。除 NEF 外还有两条同级路径：DMA 复制中位 21.954 ms，以及通知→开始采集的调度等待中位 8.676 ms、p95 28.023 ms、max 38.443 ms。DMA 内部分解为 post 前/调用约 0.06 ms、post→硬件开始变化中位 1.856 ms、硬件 busy 中位 18.080 ms、回调约 20.288 ms、唤醒 lag 中位 0.869 ms；锁中位仅 0.009 ms。
+- 复制前采集处理（`capture_to_dma_return-dma_call`）中位 0.070 ms；DMA 返回→NEF submit（含源/副本采样、hash 与作业准备）中位 0.095 ms。它们不是当前瓶颈。
+- NEF submit→callback 中位 41.136 ms；READY→write 中位 1.194 ms；完整 write 中位 18.219 ms，其中 card_call 17.593 ms、cache clean 0.410 ms，其余约 0.036 ms（中位分解，不应用于逐帧严格求和）。写入由独立 card task 执行，本段没有 WRITING 缺帧。
+- 这些阶段存在并行，不能把中位数直接相加当吞吐上限；但 DMA 会占用采集 worker 和源槽安全窗口，调度等待会错过通知，NEF/写卡又分别持有槽，任一阶段的抖动都可能在两槽下形成回压。优先顺序应为：class-82 四槽/更多有效槽、减少通知到 DMA 的等待、缩短 DMA 复制，再处理 NEF 硬件/回调拆分。
+- 当前 trace 没有独立拆分 NEF acquire/硬件/回调，也没有单独测 PCM 轮询、原厂 H.264 编码和预览任务；不能把这些未测项当作零耗时。
+
+
+**class-82 重叠实锤与原厂源槽直连四槽候选（2026-12-29，构建/机器码回归通过，真机待测）。** V016 四个源地址为 `0x82c00000/0x8448dc00/0x85d1b800/0x875a9400`，源帧 13,789,536 B。class 82 从 `0x82500000` 起按 25,746,432 B 分四块；逐区间比较发现每块都包含一个完整预览源帧，因此现有 `rv_class_overlaps()` 拒绝它们是必要保护，不能把 class 82 当空闲 RAW 私有槽。
+- **新实验路径：** `--raw12-video-direct-source` 只在 UHD 启用。NEF 直接读取 `rv_preview_source()` 选出的原厂预览槽，只租输出缓冲，跳过整帧 raster DMA；源/目标行距统一保留 6064，裁剪不变。每个源槽提交前记录三点 hash，NEF 回调时重新计算；不一致则返回 FREE、记 `0x3307`/丢帧，不进入 READY/写卡。与 10-bit 和 no-preview-ring 配置互斥，普通复制路径保留。
+- **验证：** 新增输出-only Unicorn 场景，4 个输出、0 个私有输入，class/generic 租约全部归还。直接执行构建后的 `rv_callback`，源不变进入 READY，改变采样字节后回 FREE 且 dropped 增加。功能表冲突/有效组合、55 项 Python 测试、普通 release 构建和 `git diff --check` 通过。
+- **构建：** `artifacts/raw12-4k24-direct-source-4slot/Z62APP.BIN` 55,760 B，SHA-256 `b27d035cc7d0175cbc048bd357b36dfbe80b32ca5f1979c01f6bdcf9da933f38`。上机对照步骤见 README；需要确认识别到 `active_slots=4`、源覆盖丢弃可接受、ZRV 可解码以及 NEF/有效率变化。该路径取消 DMA 复制耗时，但预览源槽被后续生产覆盖的风险由回调 hash 检出，不能预先宣称无丢帧。
+
+
+**原厂源槽直连四槽首次全帧成功，NEF 耗时同步下降（2026-12-29，真机与转换验证）。** `Z62V018.ZRV` 1,128,235,072 B，SHA-256 `d7b04201497fb7658f3b74751feaa84374e824e5b18fe00c289e2b04518be75b`；RST SHA-256 `4d8ea79fc51f442ddff62fb8731a121cade64809b223fcb90ba157826055daf5`，已保存到直连候选目录。卡上模块哈希与 `b27d035c…` 一致。165 条时间轴全部有效且 payload 互异，active_slots=4，四槽各写出 42/41/41/41；无 `0x3309/0x3307`，3 次边界 `0x3308`，capture_error=0，Suppress MOV 继续生效。
+- **耗时：** NEF submit→callback 中位 31.362 ms、均值 31.268 ms、p95 34.322 ms、max 42.176 ms；较 V016 的 41.136/49.625 ms 中位下降约 23.8%。通知→采集从中位 8.676 ms 降至 1.013 ms。write 中位 18.436 ms，READY→write 1.244 ms，无写入型缺帧。取消 DMA 复制和降低采集等待后，四槽原生预览源直连已覆盖约 6.88 秒完整 23.976 fps 时间轴。
+- **转换：** 当前 Rust 转换器实际导出前 3 帧成功，3840×2160、24000/1001、12-bit、RGGB，无补帧；全片 165 个 payload 均不同。
+- **诊断边界：** 直连 trace 的 result 保留为 `0x3305`（复制版原本在 DMA 完成时写 0），所以旧 `analyze()` 的 matched_valid_frames 规则不适用于本段；实际 ZRV 计数、四槽写出与转换均正常。后续可仅修 trace 标记，不需要改动已验证录制数据路径。长录、不同场景和源覆盖压力仍未验证。
+
+**4K24 直连八槽容量复核（2026-12-29，Z6II C1.70）。** 基线 `efbca8c`。复用上文 P4K v3（`bfb6e336…`）与 V018 RST（`4d8ea79f…`），另从卡上只读复制 `artifacts/uhd-slot-study/Z62V020.RST`（SHA-256 `2d0913877b00c22095ef53e9b35e1e37dbb4fa158e29a6c1954f5dda5abdf578`）。三次采样状态不同，不能视为同时成功的租约。
+- **真机日志。** V018 的四个输出来自 class 45 两块、class 15 一笔和 pool 0 一笔。直连每槽容量 6064×2160，计 64 B 头与页对齐后占 13,099,008 B，带最坏对齐余量申请 13,103,103 B。V020 为两槽复制路径，曾连续取得前三笔和 pool 0、1 各一笔，随后第六笔 12,447,743 B 在两池均失败，最大连续块分别只剩 3,013,392 和 9,736,056 B。class 82 与四个预览源重叠，继续排除。class 12 试租只返回 4,830,720 B。未发现另一处有当前录像状态租用证据的整槽空间。
+- **分配器回放。** Python 3.13.5、Unicorn 2.1.4，运行 `python3 tools/test_class_pool_unicorn.py artifacts/raw12-4k24-direct-source-4slot/Z62APP.BIN`（模块 SHA-256 `b27d035cc7d0175cbc048bd357b36dfbe80b32ca5f1979c01f6bdcf9da933f38`）。直接调用编译后的 `rv_large_allocate_slots`，按 P4K 模拟 class 45/15/82，通用池按 V018 pool 0 最大块 15,525,488 B 与 V020 pool 1 最大块 22,183,808 B 建模，忽略管理开销。五槽成功，六、八槽失败并清空租约。仅在对照中将 pool 1 改为四笔申请量 52,412,412 B，八槽成功。八笔共 104,824,824 B，当前模型缺三个独立输出。测试不执行启动、编码或写卡，实际 UHD 仍先申请四槽，失败回退两槽。五槽未真机验证。
+- **另一个八帧方案（仅容量推演）。** 保留 class 15 和 pool 0 作两个完整编码槽，class 45 两块和 pool 1 各放两份已完成的 8,000,000 B 以内的页对齐记录（每份取 1,953 页，即 7,999,488 B）。用 `PYTHONPATH=tools` 下的 `analyze_zrv_source.read_trace(path)[1].values()` 过滤非零 `encoded_bytes`，V018 的 165 帧最大 7,343,482 B，V020 的 35 帧最大 6,722,321 B，计头与页对齐后最大 7,344,128 B。这些样本能放下，不能推断高噪声画面上界。该布局需要额外复制、队列所有权和超长帧留在整槽写出的处理，尚未实现。不能直接缩短 NEF 输出区，也没有增加原厂四个源槽。
+
+**4K24 直连 9 MB 输出实验（2026-12-29，Z6II C1.70，仅离线）。** 基于 `9ce36c9`，在上文 V018 的构建参数上加 `--raw12-video-uhd-9mb`。复现命令保存在 `artifacts/uhd-9mb/build.sh`，Apple Clang 17 构建 `artifacts/uhd-9mb/Z62APP.BIN`（55,952 B，SHA-256 `6978d3fb2b2fdd1bb8950fc6960ed455b40861a768bf46fc1767494e38c0cce5`）。该诊断开关仅显式启用，未并入默认 profile。
+- 仅 3840×2160 直连设置 `d[8]=9000000`，保留源行距和预览源重叠保护。普通 64 B 帧头加页对齐后每槽 9,003,008 B，申请 9,007,103 B。按顺序最多分配八个输出，无私有输入和帧复制。首次不足时保留已分到的 2–7 槽，只有一槽时释放并返回 `0x3002`。
+- Python 3.13.5 / Unicorn 2.1.4 执行 `python3 tools/test_class_pool_unicorn.py artifacts/uhd-9mb/Z62APP.BIN`。沿用上文 P4K、V018 和 V020 的跨会话容量模型，class 45 两槽、15 一槽、pool 0 一槽、pool 1 两槽，共六槽。pool 1 不可用时四槽，假设 pool 1 能容纳四笔时八槽。验证一槽回滚、释放、描述符目的地址和容量，以及零长度、9,000,000 和 9,000,001 B 回调行为。初次沙箱模拟进程退出 132，改在沙箱外重跑本候选、V018 基线和 release，均正常完成。55 项单测及生成头检查通过。
+- 当前只能证明模块提交了限制字段。未验证原厂 NEF 对该字段的硬件执行、截断行为或高噪声最坏长度。回调 `0x330b` 仅防止无效长度进入写队列，无法撤回已有写入。保留为离线候选，未部署，未真机验证。
+
+**4K30 直连 9 MB 首次七槽实测（2026-12-29，Z6II C1.70）。** `/Volumes/Untitled/Z62APP.BIN` 与上文 `6978d3fb…` 候选一致。`Z62V020.RST`（SHA-256 `0492ffb7ee13cbc5365fe9577335248fa1f45404ee9f231ed021e41eca11eab2`，本地留存 `artifacts/uhd-9mb/Z62V020.RST`）与旧两槽同名记录不同。配对 `/Volumes/Untitled/Z62V020.ZRV` 1,987,854,400 B，v14、3840×2160、12 bit、30000/1001 fps。
+- Python 3.13.5，`PYTHONPATH=tools`，以 `analyze_zrv_source.read_trace` 读 RST，`zrv_to_dng.stream_frames` 遍历 ZRV，按 ordinal 核对 write_result=0 和 encoded_bytes（直连成功 trace 仍为 0x3305）。295 个时间轴位置中 288 个有效，载荷 SHA-256 全部互异，长度均匹配。7 个缺帧位置 20/35/65/155/156/260/275 均为 0x3307，表示回调时源采样变化。另 3 次 0x3308 在时间轴之前。有效率 97.63%，折合 29.26 fps。未做逐帧解码。
+- active_slots=7，class 45×2、15×1、74×1、generic 0×1、1×2，每笔 9,007,103 B。class 74 比前述跨会话模型多一槽，不能推断其他帧率也可用。分配日志已满十条，无法直接确认第八槽拒绝原因。槽 0–6 写出 41/39/42/42/42/41/41 帧。无 0x3309、0x330b 或写入失败，295 次回调最大 7,358,507 B，未触及容量边界。采集快照最多三槽非空，七次缺帧时都只有两槽非空。
+- NEF 提交到回调中位 38.08 ms、p95 46.43 ms，写入中位 14.43 ms、p95 38.09 ms。七次缺帧中六次序号除以 15 余 5，仅为单段观察，待复测预览源更新时间与回调时序。不能据此确认周期性原因或硬件越界保护。
+
+**直连源采样复核（2026-12-29，Z6II C1.70）。** 补取同卡 4K 30000/1001 的 `artifacts/uhd-9mb/Z62V019.RST`（SHA-256 `9796d4a821c99cde8d0ba8e5728be429d1e0c6edaad88dbf2496ff3ce4f1e854`）。V019 四槽的 622 条尝试只保留最后 512 条（序号 108–619），缺失早期 110 条，不能把留存计数当全片。留存 36 次槽满都在 239–302，唯一可见源校验失败在 530，与 V020 七次中的六次一样满足帧号除以 15 余 5。两段的原始通知编号余数不同，不能推断固定硬件周期。
+- 复核 `rv_capture_step`：直连的 `goto rv_direct_submit` 跳过 DMA 计时和标志写入，旧工具用零结束时间算出伪耗时，并将写入成功的 0x3305 误判为失败。两段留存的 771 次直连提交在提交前均有相同的 start_hash/copy_hash 和通过的边缘检查；两者读同一源，不能证明 NEF 读取全程稳定。V020 七次异常的通知到回调为 38.71–50.57 ms，另有 230 次成功也在 1–2 个名义帧周期内。现有记录不足以定位哪个采样区变化或判定输出是否已经损坏。
+- **配对验证。** Python 3.13.5，分别取 `n=019`、`020`，运行 `python3 tools/analyze_zrv_source.py /Volumes/Untitled/Z62V$n.ZRV artifacts/uhd-9mb/Z62V$n.RST > artifacts/uhd-9mb/report$n.json`。修正直连匹配条件，要求无 DMA、已提交、写入成功且长度相符。V019 共 619 个位置，580 个不同载荷，475 个与留存 RST 匹配。36 次槽满的首选槽均为 writing；另有 65、80 两个早期缺帧，虽也符合余 5 的位置，但没有 RST 归因。V020 共 295 个位置，288 个不同载荷全部匹配。未逐帧解码。直连头部 extra[58..60] 存 PCM 完成时刻、文件存在性检查与打开耗时，不能解释为 DMA 计数。
+- **对照模块。** 使用 V018 的完整容量四槽直连配置，隔离 9 MB 容量风险。运行 `sh artifacts/uhd-source-phase/build.sh`，Apple Clang 17，`artifacts/uhd-source-phase/Z62APP.BIN` SHA-256 `76d231caa108d6d032ef2a6b9f0dd43c0af747ca08fa0a6eb2be47b7102eab67`。沿用 RST 行宽，未使用 DMA 且 dma_diag_flags=32 时记录同一次字节读取的三个独立采样哈希、回调校验时刻、通知序号和前端快照。已有提交前异常诊断优先。保留原滚动哈希与拒绝条件。Unicorn 2.1.4 初次模拟未映射前端 mask 页，补齐测试映射后 `python3 tools/test_class_pool_unicorn.py artifacts/uhd-source-phase/Z62APP.BIN` 验证首区变化、丢弃和快照通过。此模块未上机，新增采样计算和读寄存器的时序影响待测。
+- **复测目标。** 4K 29.97 fps 同场景多段，每段约 10–12 秒以保留开头。对比成功和失败的通知增量、前端索引、变化行和提交时间。只有旧记录时不能补推回调时的源状态。四槽可能再次遇到写卡积压，须将 0x3309 独立计数。
+- 另用 `sh artifacts/uhd-source-phase/build-9mb.sh` 保留 V020 的分配配置，`artifacts/uhd-source-phase/9mb/Z62APP.BIN` SHA-256 `3dffea4287770192c1c2bae5e9e43bfbf07bbce3797a9189f1657868ac3233c0`。两份诊断版与 release 均通过 Unicorn，57 项单测通过。9 MB 版仍限离线，未验证 NEF 写入上界。
+
+**V021 直连分区采样首测（2026-12-29，Z6II C1.70）。** 卡上 `/Volumes/Untitled/Z62APP.BIN` SHA-256 与上文 9 MB 诊断版 `3dffea42…` 一致。RST 已复制到 `artifacts/uhd-source-phase/Z62V021.RST`，SHA-256 `375bcabb61539468d62c8ed94334c87ca70102ddbbfb649779ab8a185e3ab917`。Python 3.13.5 运行 `python3 tools/analyze_zrv_source.py /Volumes/Untitled/Z62V021.ZRV artifacts/uhd-source-phase/Z62V021.RST > artifacts/uhd-source-phase/report021.json`。ZRV v14，1,405,476,928 B，3840×2160、12 bit、30000/1001 fps。七槽，class 45×2、15、74、pool 0、pool 1×2。217 个时间轴位置，213 个不同载荷均与 RST 匹配（98.16%，约 29.42 fps），未逐帧解码。另 3 次 0x3308 在时间轴前。无槽满、写入失败或长度拒绝，最大回调长度 6,954,149 B，未验证硬件限长。
+- 217 次提交前两次哈希均相等且边缘检查通过。4 个缺帧位置 35、50、170、215 全部为 0x3307，均满足序号除以 15 余 5。该组 15 次中 4 次失败，其余 202 次均成功。前三次高度 25% 和 75% 处的 64 B 样本变化，中间样本不变，前端索引及通知均前进一次，通知至回调分别为 39.21、44.05、47.31 ms。215 仅 25% 处变化，30.61 ms 已回调，通知增量为 0，前端索引保持 3。四次采集时均仅两槽非空。
+- 证据不支持把全部异常归因于跨过下一帧通知或常规四槽轮转。采样变化无法说明 NEF 实际读取时机、变化的写入者或编码结果完整性。保留丢弃条件。下一步可在相同帧号位置比较同一行不同列的字节差异，区分局部改写与大范围更新。
+
+**4K 直连撕裂目检探针（2026-12-29，Z6II C1.70，未上机）。** 基于 `dad734f` 和上述 V021 RST，217 次提交的回调码均为 `0x42192c02`，仅作为本实验放行条件，不推断其他码语义。新增显式 `--raw12-video-tear-probe`，限 3840×2160 直连且启用 RST 导出。仅当提交前未留下异常、可记录探针、回调码匹配且 0 < 长度 ≤ 输出容量时，将原先因回调源哈希变化而丢弃的帧送入 READY，记 `0x330C` 和采样失败计数，不增 dropped。正常构建、源有效性检查、写入检查均保留。
+- 复用 RST v22/v24 无 DMA 且 dma_diag_flags=64 的九个空闲 DMA 字。按列依次读取 y=540/1080/1620，每块 64 B；原列行内偏移 256/512/768 B，中列 2880 B，右列 5440 B。原列同一次读取计算原始滚动哈希和各块哈希，额外两列不参与放行。每字低三个字节分别存变化数、首末变化偏移。读取非同时，不能由差异倒推出 NEF 已读数据。每槽保留 576 B，新增采样和回调开销待测。
+- Apple Clang 17，分别运行 `sh artifacts/uhd-tear-probe/build.sh` 及 `sh artifacts/uhd-tear-probe/build-9mb.sh`。四槽版 `artifacts/uhd-tear-probe/Z62APP.BIN` SHA-256 `e2230260fcfc18c6481b8e08adaf44ea05262d74d2c1958242fcea3fda51823d`，9 MB 离线版 `artifacts/uhd-tear-probe/9mb/Z62APP.BIN` 为 `03fcf28d2a35748bbf4b726f5ce04753e6adc4342f891a6b9f150ede31d4dcdf`。后者仍未验证硬件限长。Python 3.13.5、Unicorn 2.1.4，运行 `python3 tools/test_class_pool_unicorn.py <模块路径>`，两版、原 V021 模块与 release 通过。模拟覆盖指定字节变化、回调 READY、无效长度和异常回调拒绝，不涵盖真机写入或图像质量。58 项单测通过，旧 V020/V021 解析无误标。用 `python3 tools/analyze_zrv_source.py <ZRV> <RST>` 核实实际写出并按 review_ordinals 目检，不能将匹配视作帧内容完整。
+
+**V022 撕裂目检帧导出（2026-12-29，Z6II C1.70）。** 卡上 9 MB 探针 SHA-256 `03fcf28d…` 与上文一致，七槽。原始 `/Volumes/Untitled/Z62V022.ZRV` 1,668,022,336 B，3840×2160、30000/1001、12 bit。RST SHA-256 `eb31fc0dd19718f82aa1a89df805e0d97b489499607e4ecf4a7bbefce2b62a4b`，本地目录 `artifacts/uhd-tear-probe/V022/`。逐条核对 RST 与 ZRV，193 个时间轴位置均有载荷且 SHA-256 互异，最大回调 8,705,924 B。9 次 0x330C 均写入成功，序号 20、35、50、65、110、111、125、126、155；另 3 次 0x3308 位于时间轴前。该结果不证明硬件限长。
+- 目录内 `rustc -O decode.rs -o decode` 复用仓库 Rust 解码器，Python 3.13.5 设置 `PYTHONPATH=../../../tools` 后运行 `extract.py`、`render.py`、`verify.py`。9 个标记帧与前后各一帧去重共 23 帧均解码为 3840×2160 DNG，用 rawpy 0.28.0 相机白平衡、固定 bright=1.65 输出 JPEG。目检入口 `review.html`，载荷摘要 `check.json`。缩略图未见明显大范围撕裂，原尺寸人工判读待定。其余帧仅核验载荷，未解码。
+
+**UHD 直连回调源哈希改为诊断（2026-12-29，Z6II C1.70）。** 用户目检 V022 的 9 个 0x330C 放行帧，报告均未见撕裂。仅限该段目检，不能证明所有哈希变化均发生在编码读取结束后。经用户要求，所有实验性直连构建均保留源变化统计，回调哈希变化不再单独丢帧，无需九区探针或跟踪内存。保留提交前检查和 DMA 复制路径原规则。RST 标记 0x330C，解析器支持普通三点和探针九区，仍按实际成功写入及 ZRV 长度核对。
+- 用 Python 3.13.5 的 `tools/analyze_zrv_source.py` 中 `read_trace` 复查上文 V018–V022 留存的 165/476/295/217/193 个回调，全部为 `0x42192c02`。本次将该回调码与有效长度检查统一应用于所有直连回调，长度无效记 0x330B，未知码记 0x330D；未证实其他码的语义。回调检查无法防止硬件先行越界，9 MB 仍为离线实验配置。
+- Apple Clang 17，运行 `sh artifacts/uhd-relaxed/build-9mb.sh`、`build-full.sh`、`build-probe.sh`（后两脚本同目录）。`artifacts/uhd-relaxed/` 下 9mb、full、probe 的 Z62APP.BIN SHA-256 依次为 `58253b3f66ce5a7397e987c581ea34fc82ee5616b18d4f62ded841c8b56f0f20`、`d817ebb1018d7b7d26bd2819d43f9c76a810117a0fb143ac2c102acbfd6dfdad`、`7d5f8a63c17ee8bbe11d0d543ccd4f9c6810f07742161e0a220c0c6ac9d0d6db`。三版与 release 均通过 `python3 tools/test_class_pool_unicorn.py <模块路径>`（Unicorn 2.1.4），覆盖有无跟踪、源变化放行、长度和回调拒绝。59 项单测通过，release 哈希未变。未部署，待真机复测。
+
+**4K 直连纳入构建 profile（2026-12-29，Z6II C1.70）。** `nightly` 与 `release` 启用 `raw12_video_direct_source` 和上述回调放宽规则。默认优先四个完整输出槽，回退两槽。9 MB 硬件限长行为未确认，动态槽及诊断探针仍须显式选择。Apple Clang 17 运行 `python3 z62_extensions/tools/build.py --profile release --output artifacts/4k-release/release/Z62APP.BIN --force`，SHA-256 `d80dd3e9b6b89882992cd53da4a63eb8fe980c3f6ba249288aeb11174cf0efef`，同路径和参数将 release 替换为 nightly 得 `46552dc40d55464b4c619ac3ec7122f982bae112cde6586d08ec47cb3291f855`。两版均通过 Unicorn 2.1.4 分配和回调回归，未验证集成版本真机表现。V022 的七槽结果仅适用于该次探针。
+
+**4K release 容量选择更新（2026-12-29）。** 根据用户明确选择，替代上一条的四槽默认配置。`nightly` 和 `release` 均采用 V022 的 9,000,000 B 动态输出设置，实际保留 2–8 槽，九区和内存探针关闭。放宽的哈希检查继续生效。上条构建命令将目录替换为 `artifacts/4k-release-9mb/`，release SHA-256 `19ae81b6e9f8a68e5921dbfa2f25391bfac616b9711481c23bc1daf24badcd8e`，nightly SHA-256 `9112a82d6f991f3af2d863c479631075e78434341108735b9abf7c36948753a8`。清单、59 项本地单测和两版 Unicorn 验证通过。V022 最大回调 8,705,924 B，未触及 9 MB；是否在写入时强制限长仍未知，集成版本待真机复测。
+
+### 4K RAW 移植验证（2026-12-30）
+
+在 `7cc7612` 的 ZRV v13 基线上移入 `e9570a4..6372e8e` 的 4K 变更。沿用本仓库的文件头和解析器版本检查，不引入时间码。两个 profile 仅新增直连和动态 9 MB 槽，保留原有功能开关。硬件是否强制执行 9,000,000 B 上限仍未确认。迁移后的真机稳定性、长录和高噪声画面待测。
+
+- 生成头检查、Python 编译和 42 项单测通过。包括合成 ZRV v13 与 RST 的配对测试，只有长度匹配的有效载荷才列入 0x330C 复核帧。
+- 运行 `python3 z62_extensions/tools/build.py --profile release --output artifacts/port-4kraw/release/Z62APP.BIN --force`，95,676 B，SHA-256 `6a45af518d5401ce56934f540f4bf4f25e9f785aa2b91ccddb4dbc3d5618a91a`。nightly、四槽直连、九区探针、内存池探针、非直连及加上 `--opengate --opengate-mov --focal-length --menu-locale` 的 release 组合均能构建。链接器仍提示 RWX 段。
+- 运行 `python3 tools/test_class_pool_unicorn.py artifacts/port-4kraw/release/Z62APP.BIN`，并以 nightly、四槽直连、九区探针、带 `--raw12-video-source-trace` 的非直连和上述组合版复测，六组均通过。非直连基础版没有导出分配日志符号，不能直接用于该测试。组合镜像加载后含 BSS 共 1,340,728 B，原模拟器脚本固定映射 1 MiB 导致加载失败，现按镜像长度向上取整映射。仅调整测试脚本，不改变相机内存分配。

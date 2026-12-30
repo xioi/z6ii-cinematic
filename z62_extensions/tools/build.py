@@ -98,6 +98,12 @@ def main():
                         help='use wide contiguous pixel-spans for the RAW raster copy with validation and safe fallback')
     parser.add_argument('--raw12-video-advance2', action='store_true',
                         help='accept RAW frames when the preview frontend advances up to two slots during capture if the source samples stay unchanged')
+    parser.add_argument('--raw12-video-tear-probe', action='store_true',
+                        help='TEST: report nine sampled regions for direct UHD tearing inspection')
+    parser.add_argument('--raw12-video-uhd-9mb', action='store_true',
+                        help='use up to eight 9,000,000-byte direct UHD outputs (hardware limit unverified)')
+    parser.add_argument('--raw12-video-direct-source', action='store_true',
+                        help='encode UHD directly from native preview slots without the private-frame DMA copy')
     parser.add_argument('--raw12-video-pool-probe', action='store_true',
                         help='diagnostic: in 3840x2160 video mode write P4Kxxx.BIN with generic/class pool availability and do not record')
     parser.add_argument('--opengate', action='store_true',
@@ -229,6 +235,9 @@ def main():
                          raw12_video_coalesce_gaps=args.raw12_video_coalesce_gaps,
                          raw12_video_10bit=args.raw12_video_10bit,
                          raw12_video_wide_dma=args.raw12_video_wide_dma,
+                         raw12_video_direct_source=args.raw12_video_direct_source,
+                         raw12_video_tear_probe=args.raw12_video_tear_probe,
+                         raw12_video_uhd_9mb=args.raw12_video_uhd_9mb,
                          raw12_video_advance2=args.raw12_video_advance2,
                          raw12_video_pool_probe=args.raw12_video_pool_probe,
                          opengate=args.opengate,
@@ -300,6 +309,9 @@ def main():
                f'Z62_RAW12_VIDEO_10BIT={int(args.raw12_video_10bit)}',
                f'Z62_RAW12_VIDEO_WIDE_DMA={int(args.raw12_video_wide_dma)}',
                f'Z62_RAW12_VIDEO_ADVANCE2={int(args.raw12_video_advance2)}',
+               f'Z62_RAW12_VIDEO_TEAR_PROBE={int(args.raw12_video_tear_probe)}',
+               f'Z62_RAW12_VIDEO_UHD_9MB={int(args.raw12_video_uhd_9mb)}',
+               f'Z62_RAW12_VIDEO_DIRECT_SOURCE={int(args.raw12_video_direct_source)}',
                f'Z62_RAW12_VIDEO_POOL_PROBE={int(args.raw12_video_pool_probe)}',
                f'Z62_WITH_OPENGATE={int(args.opengate)}',
                f'Z62_OPENGATE_MOV={int(args.opengate_mov)}',

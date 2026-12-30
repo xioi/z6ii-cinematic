@@ -73,8 +73,10 @@ llvm-nm --version
 
 | Profile | 定位 | 当前内容 |
 | --- | --- | --- |
-| `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
-| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 默认不含 `opengate`、`opengate_mov` 和 `focal_length` |
+| `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2/4K 预览源直连、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
+| `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 4K 预览源直连和回调采样变化记录，默认不含 `opengate`、`opengate_mov`、`focal_length` 和 `menu_locale` |
+
+两种 profile 的 3840×2160 RAW 都使用 9 MB 动态输出槽，保留实际分配的 2–8 槽。撕裂探针和内存池探针默认关闭。真机测试范围见 [RAW 视频](raw-video.md)。
 
 构建 profile：
 
@@ -115,7 +117,10 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-video-mxic-window` | 测试用：Z7II 式在 NVMe 写提交前后清零/恢复 `0x20012618` 并校验模式见证字 | 只与 `--raw12-video` 一起使用；建议同时加 `--raw12-video-mxic-test` 写诊断页；尚未真机验证 |
 | `--raw12-video-wide-dma` | 测试用：把裁剪区按 30400×108 的宽行连续跨度交给 raster DMA，抽样校验失败或超时则自动回退原 2880×1080 裁剪复制 | 只与 `--raw12-video` 一起使用；状态写入 RST 扩展字 `dma_wide.ok/failed`；真机已确认无提速，不建议启用 |
 | `--raw12-video-advance2` | 测试用：复制期间 preview frontend 最多前进 2 格时，若裁剪区源采样未变且几何校验通过则放行 | 只与 `--raw12-video` 一起使用；4 槽环在第 3 次前进才复用源槽；尚未真机验证 |
-| `--raw12-video-pool-probe` | 只读诊断：进入 3840×2160 视频模式后写 `P4Kxxx.BIN`，记录通用池与 64 个 class pool 的容量/可用块并停止录像采集 | 只与 `--raw12-video` 一起使用；不分配槽缓冲；用 `tools/analyze_p4k_probe.py` 解析 |
+| `--raw12-video-tear-probe` | 实验性 3840×2160 直连撕裂探针，增加九区采样，不改变放行条件 | 依赖 `--raw12-video-direct-source`、`--raw12-video-source-trace`，与写卡基准 `--raw12-video-write-bench` 互斥，不保证画面完整 |
+| `--raw12-video-uhd-9mb` | nightly 和 release 默认启用。3840×2160 直连每槽 9,000,000 B 净载荷，最多八槽，保留实际取得的 2–8 槽 | 依赖 `--raw12-video-direct-source`、class pool 和 large slots。硬件写入上限未验证，存在越界风险 |
+| `--raw12-video-direct-source` | UHD 直连：NEF 读取原厂预览源槽，只分配输出槽，省掉整帧 DMA 私有复制；回调时源哈希变化只记 0x330C，未知回调码或无效长度仍丢帧 | 需要 preview-ring；与 `--raw12-video-10bit`、`--raw12-video-no-preview-ring` 互斥；本次 profile 整合构建待真机复测 |
+| `--raw12-video-pool-probe` | 诊断：3840×2160 录像激活后写 P4K v3 `P4Kxxx.BIN`，记录通用池与全部 83 个 class pool 的容量/可用块，并对候选 class 做一次立即归还的试租；不启动 ZRV 采集 | 只与 `--raw12-video` 一起使用；用 `tools/analyze_p4k_probe.py` 解析 |
 | `--raw12-hook-core {1,2}` | 采集 worker 任务核心（默认 1） | 需要 `--raw12-video` 或 `--write-zrv-bench`；默认与 card writer（core 2）分离 |
 | `--raw12-hook-priority N` | 覆盖采集 worker 任务优先级（0 保持模板值；当前 C1.70 模板 0x10005/AUTOOP 为 12） | 数值越小优先级越高；需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-priority N` | 覆盖 card writer 任务优先级（0 保持模板值） | 需 `--raw12-video` 或 `--write-zrv-bench` |
@@ -124,7 +129,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-video-hplus-table` | 只读快照候选 H+ 模式表及其配置块 | 需要 `--raw12-video` 和 `--raw12-video-mxic-test` |
 | `--nef-dump` | 正常拍摄 NEF 后导出原厂预设、码表、LUT、完成状态、寄存器及完整封装上下文候选 | 只读诊断，不启动自定义压缩；等待上限 600 秒；上下文扫描尚待真机验收 |
 | `--write-bench` | 分别以 256 KiB、1 MiB、4 MiB 写调用测试 64 MiB，缓存维护固定为 256 KiB | 无；QEMU 三份内容已逐字节校验；不采集 RAW；真机待验证 |
-| `--write-bench-4k24` | 按 4K24 满帧跨度测试 2 MiB、4 MiB、8 MiB 和整帧 12,443,648 B 单次写入，每档 8 帧 | 隐含 `--write-bench`；QEMU 四份内容已逐字节校验；真机 A 卷 CFB 四档写入通过，4K24 RAW 实拍仍未验证 |
+| `--write-bench-4k24` | 按 4K24 满帧跨度测试 2 MiB、4 MiB、8 MiB 和整帧 12,443,648 B 单次写入，每档 8 帧 | 隐含 `--write-bench`；QEMU 四份内容已逐字节校验；真机 A 卷 CFB 四档写入通过，4K24 RAW 实拍结果见 RAW 视频文档 |
 | `--write-latency-bench` | 写入延迟分布基准：256 KiB–8 MiB 突发写、2 MiB 29.97 fps 定速写，记录每次写/缓存/打开/关闭耗时和长尾直方图 | 独立于 `--write-bench`/`--write-bench-4k24`；QEMU 内容和状态校验通过；真机待验证 |
 | `--write-zrv-bench` | 空闲状态按 ZRV 1.5 MiB 帧与 4 KiB 占位模式测试 A 卷写入，输出 `WZBxxx.BIN`/`WZSxxx.BIN` | 独立基准；约 1.2 GB 测试数据 |
 | `--write-zrv-bench-video` | 普通录像进行中运行 ZRV 模式写入基准 | 隐含 `--write-zrv-bench`；约 445 MB 测试数据 |
@@ -147,7 +152,7 @@ python3 z62_extensions/tools/build.py --raw12-video \
   --output artifacts/raw12-1080p60-mxic-window-v4-trace/Z62APP.BIN --force
 ```
 
-该配置在 CFexpress A 卡、`Suppress MOV=On` 下验证了 1080p60（约 59 fps、98% 有效帧）；同时录制 MOV/MP4 未测试，4K RAW 未测试且当前会因内存分配失败（`RVS` reason `0x3002`）。
+该配置在 CFexpress A 卡、`Suppress MOV=On` 下验证了 1080p60（约 59 fps、98% 有效帧）；该命令不启用 4K 直连。4K 请使用上方 profile 构建。
 
 1080p100p worker 调度与 DMA 优化测试构建（尚未真机验证）：
 
@@ -208,7 +213,7 @@ python3 tools/analyze_write_bench.py B12S003.BIN
 阶段 0 表示所有档位完成，1=分配失败、2=打开失败、3=写入失败、4=关闭失败、5=被录像打断。每档记录写块大小、写返回码、关闭返回码、实际字节数、实际卷、数据/缓存/写调用 ticks、调用次数和开始/结束 ticks；速度换算为 `实际字节数 × 48,000,000 / data_ticks / 1,000,000` MB/s，按 4K24 满帧跨度换算的等效帧率为 `实际字节数 × 48,000,000 / data_ticks / 12,443,648`。`equiv_fps ≥ 24`（或速度 ≥ 298.648 MB/s）才说明最坏情况未压缩 4K24 的写路径有余量；若只有较慢档失败或速度低于该值，可结合 NEF 实际压缩率（1080p 样片约 55–58%）另行估算，但不能把基准结果等同于 4K24 RAW 采集、DMA、NEF 压缩或排队已经可用。完整状态字段和 QEMU 结果见[研究笔记](research-notes.md#4k24-帧跨度写入基准)。
 
 > [!NOTE]
-> QEMU 验证只覆盖逻辑和文件内容一致性，其速度数字不能外推到真机或具体存储卡。真机 A 卷 CFB 已实测接受 2/4/8 MiB 和整帧 12,443,648 B 单次写，持续写速度最高约 **248 MB/s**（满幅 4K24 等效约 19.9 fps），低于未压缩满幅 4K24 所需的 298.648 MB/s；压缩后的 4K 帧若不超过满幅约 83% 则带宽有余量，但实际 NEF 压缩率及 4K24 RAW 采集链仍未验证。
+> QEMU 验证只覆盖逻辑和文件内容一致性，其速度数字不能外推到真机或具体存储卡。真机 A 卷 CFB 已实测接受 2/4/8 MiB 和整帧 12,443,648 B 单次写，持续写速度最高约 **248 MB/s**（满幅 4K24 等效约 19.9 fps），低于未压缩满幅 4K24 所需的 298.648 MB/s；压缩后的 4K 帧若不超过满幅约 83% 则带宽有余量，实际录制仍取决于压缩率和写入延迟。
 
 ### 写入延迟与长尾分布基准
 

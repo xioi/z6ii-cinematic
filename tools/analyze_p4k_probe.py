@@ -7,11 +7,15 @@ from pathlib import Path
 
 MAGIC_V1 = 0x314B3450
 MAGIC_V2 = 0x324B3450
+MAGIC_V3 = 0x334B3450
 CLASS_WORDS_V1 = 10
 CLASS_WORDS_V2 = 20
+CLASS_COUNT = 64
+CLASS_COUNT_V3 = 83
 EXTRA_WORDS_V2 = 64
-WORDS_V1 = 16 + 8 + 64 * CLASS_WORDS_V1
-WORDS_V2 = 16 + 8 + 64 * CLASS_WORDS_V2 + EXTRA_WORDS_V2
+WORDS_V1 = 16 + 8 + CLASS_COUNT * CLASS_WORDS_V1
+WORDS_V2 = 16 + 8 + CLASS_COUNT * CLASS_WORDS_V2 + EXTRA_WORDS_V2
+WORDS_V3 = 16 + 8 + CLASS_COUNT_V3 * CLASS_WORDS_V2 + EXTRA_WORDS_V2
 
 
 def parse(path):
@@ -22,11 +26,15 @@ def parse(path):
     if magic == MAGIC_V1:
         if len(data) != WORDS_V1 * 4:
             raise ValueError(f'unexpected P4K v1 size {len(data)}, expected {WORDS_V1 * 4}')
-        version, words, class_words, extra_words = 1, WORDS_V1, CLASS_WORDS_V1, 0
+        version, words, class_count, class_words, extra_words = 1, WORDS_V1, CLASS_COUNT, CLASS_WORDS_V1, 0
     elif magic == MAGIC_V2:
         if len(data) != WORDS_V2 * 4:
             raise ValueError(f'unexpected P4K v2 size {len(data)}, expected {WORDS_V2 * 4}')
-        version, words, class_words, extra_words = 2, WORDS_V2, CLASS_WORDS_V2, EXTRA_WORDS_V2
+        version, words, class_count, class_words, extra_words = 2, WORDS_V2, CLASS_COUNT, CLASS_WORDS_V2, EXTRA_WORDS_V2
+    elif magic == MAGIC_V3:
+        if len(data) != WORDS_V3 * 4:
+            raise ValueError(f'unexpected P4K v3 size {len(data)}, expected {WORDS_V3 * 4}')
+        version, words, class_count, class_words, extra_words = 3, WORDS_V3, CLASS_COUNT_V3, CLASS_WORDS_V2, EXTRA_WORDS_V2
     else:
         raise ValueError(f'invalid P4K magic {magic:#x}')
     w = struct.unpack('<%dI' % words, data)
@@ -52,7 +60,7 @@ def parse(path):
         ],
         'classes': [],
     }
-    for cls in range(64):
+    for cls in range(class_count):
         e = w[24 + cls * class_words:24 + cls * class_words + class_words]
         if not any(e):
             continue
@@ -65,7 +73,7 @@ def parse(path):
             'avail_input_blocks': e[5] if version == 1 else 0,
             'avail_output_blocks': e[6] if version == 1 else 0,
         }
-        if version == 2:
+        if version >= 2:
             item.update({
                 'word_10': e[5], 'word_14': e[6], 'word_2c': e[7],
                 'word_2f1c': e[8], 'word_2f24': e[9],
@@ -79,8 +87,8 @@ def parse(path):
                 'alloc_flags': e[19],
             })
         report['classes'].append(item)
-    if version == 2:
-        x = w[24 + 64 * class_words:24 + 64 * class_words + extra_words]
+    if version >= 2:
+        x = w[24 + class_count * class_words:24 + class_count * class_words + extra_words]
         report['extra'] = {
             'magic': f'0x{x[0]:08x}',
             'tier': x[1],

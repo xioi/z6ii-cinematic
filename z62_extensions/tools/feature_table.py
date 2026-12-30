@@ -207,6 +207,9 @@ FEATURES: tuple[Feature, ...] = (
     Feature('raw12_card_core', ('--raw12-card-core',), 'raw12_card_core', kind='option', group='raw12', requires_any=('raw12_video', 'write_zrv_bench'), default=1),
     Feature('raw12_video_wide_dma', ('--raw12-video-wide-dma',), 'raw12_video_wide_dma', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_WIDE_DMA',)),
     Feature('raw12_video_advance2', ('--raw12-video-advance2',), 'raw12_video_advance2', kind='subfeature', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_ADVANCE2',)),
+    Feature('raw12_video_tear_probe', ('--raw12-video-tear-probe',), 'raw12_video_tear_probe', kind='diagnostic', group='raw12', requires=('raw12_video_direct_source', 'raw12_video_source_trace'), conflicts=('raw12_video_write_bench',), defines=('Z62_RAW12_VIDEO_TEAR_PROBE',), experimental=True),
+    Feature('raw12_video_uhd_9mb', ('--raw12-video-uhd-9mb',), 'raw12_video_uhd_9mb', kind='subfeature', group='raw12', requires=('raw12_video_direct_source', 'raw12_video_class_pool', 'raw12_video_large_slots'), defines=('Z62_RAW12_VIDEO_UHD_9MB',)),
+    Feature('raw12_video_direct_source', ('--raw12-video-direct-source',), 'raw12_video_direct_source', kind='subfeature', group='raw12', requires=('raw12_video',), conflicts=('raw12_video_10bit', 'raw12_video_no_preview_ring'), defines=('Z62_RAW12_VIDEO_DIRECT_SOURCE',)),
     Feature('raw12_video_pool_probe', ('--raw12-video-pool-probe',), 'raw12_video_pool_probe', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_POOL_PROBE',)),
     Feature('opengate', ('--opengate',), 'opengate', group='opengate', requires=('raw12_video',), defines=('Z62_WITH_OPENGATE',), experimental=True, description='OpenGate capture geometry (nightly)'),
     Feature('opengate_mov', ('--opengate-mov',), 'opengate_mov', kind='subfeature', group='opengate', requires=('opengate',), defines=('Z62_OPENGATE_MOV',), experimental=True),
@@ -242,13 +245,15 @@ PROFILES: dict[str, tuple[str, ...]] = {
     'nightly': (
         'portrait', 'movie', 'video_rotation', 'battery_percent', 'focal_length', 'waveform', 'grid',
         'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
-        'raw12_video_direct_write', 'raw12_video_advance2',
+        'raw12_video_direct_write', 'raw12_video_advance2', 'raw12_video_direct_source',
+        'raw12_video_uhd_9mb',
         'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
     ),
     'release': (
         'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',
         'raw12_video', 'raw12_video_source_trace', 'raw12_video_queue_trace',
-        'raw12_video_direct_write', 'raw12_video_advance2',
+        'raw12_video_direct_write', 'raw12_video_advance2', 'raw12_video_direct_source',
+        'raw12_video_uhd_9mb',
         'raw12_video_mxic_window', 'raw12_video_mxic_test',
     ),
 }

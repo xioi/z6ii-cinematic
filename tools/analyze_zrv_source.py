@@ -64,7 +64,7 @@ def read_allocations(data, offset):
             raise ValueError('Invalid allocation log entry')
         if pool_raw & 0x80:
             pool = pool_raw & 0x7f
-            if pool >= 64:
+            if pool >= 83:
                 raise ValueError('Invalid allocation log class pool')
             backend = 'class'
         elif pool_raw <= 1:
@@ -98,6 +98,23 @@ def frontend_snapshot(words):
     return dict(irq=[irq0, irq1], mask=[mask0, mask1], masked_irq=[irq0 & mask0, irq1 & mask1],
                 state=state, index=index & 0xff, index_stable=index == index_after,
                 address=address, tail=tail)
+
+
+def tear_blocks(words):
+    """Unpack nine column-major 64-byte samples in cropped RAW byte coordinates."""
+    changed = []
+    for index, word in enumerate(words):
+        if not word:
+            continue
+        count, first, last = word & 255, (word >> 8) & 255, word >> 16
+        if not (first <= last < 64 and 1 <= count <= last - first + 1
+                and (first == last) == (count == 1)):
+            raise ValueError('Invalid direct-source sample bounds')
+        row = index % 3 + 1
+        offset = (256 * row, 2880, 5440)[index // 3]
+        changed.append(dict(row_y=540 * row, block_byte_x=offset, changed_bytes=count,
+                            first_byte_x=offset + first, last_byte_x=offset + last))
+    return changed
 
 
 def read_trace(path):
@@ -231,7 +248,9 @@ def read_trace(path):
                     or (stages & TRACE_WRITE and not stages & TRACE_CALLBACK)):
                 raise ValueError(f'Invalid RST pipeline record at notification {frame}')
         dma_attempted = bool(stages & TRACE_DMA) if version >= 3 else result not in (0x3305, 0x3306, 0x3308)
-        samples_available = dma_attempted and result in (0, 0x3307, 0x3106, 0x3107)
+        direct = (version >= 22 and not dma_attempted and bool(stages & TRACE_SUBMIT)
+                  and bool(address) and result in (0x3305, 0x3307, 0x330b, 0x330c, 0x330d))
+        samples_available = direct or dma_attempted and result in (0, 0x3307, 0x3106, 0x3107)
         rows[ordinal if ordinal is not None else relative] = row = {
             'notification': frame,
             'capture_result': result,
@@ -255,7 +274,27 @@ def read_trace(path):
             row.update(frontend_start=frontend_snapshot(frontend[:9]),
                                  frontend_end=frontend_snapshot(frontend[9:18]) if dma_attempted else None,
                                  frontend_slots=frontend[18:26], frontend_geometry=frontend[26:32])
-        if version >= 14 and diag is not None and any(diag):
+        if result == 0x330c and not (direct and stages & TRACE_CALLBACK
+                                     and (dma_diag[3] in (32, 64) or (dma_diag[3] == 0 and diag[0] & 256))
+                                     and callback_code == 0x42192c02 and encoded_bytes):
+            raise ValueError('Invalid direct-source review marker')
+        if version >= 22 and not dma_attempted and dma_diag[3] in (32, 64):
+            if direct and stages & TRACE_CALLBACK and result not in (0x330b, 0x330d):
+                row['direct_check'] = dict(
+                    callback_hash=f'{diag[1]:08x}',
+                    initial_samples=[f'{v:08x}' for v in diag[2:5]],
+                    callback_samples=[f'{v:08x}' for v in diag[5:8]],
+                    changed_rows_pct=[25 * (i + 1) for i in range(3) if diag[i+2] != diag[i+5]],
+                    notifications_to_check=(end_frame - frame) & WORD_MASK,
+                    callback_to_check_us=elapsed_us(callback, end_tick),
+                    frontend_at_check=frontend_snapshot(frontend[9:18]))
+                if dma_diag[3] == 64:
+                    row['direct_check']['changed_blocks'] = tear_blocks(dma_diag[:3] + dma_hw)
+            if dma_diag[3] == 64:
+                # These words contain sample differences, never DMA timings.
+                dma_diag = (0, 0, 0, 64)
+                dma_hw = (0,) * 6
+        elif version >= 14 and diag is not None and any(diag):
             row['hash_diag'] = dict(
                 flags=diag[0],
                 hash_mismatch=bool(diag[0] & 1),
@@ -272,7 +311,7 @@ def read_trace(path):
         if version >= 18 and dma_diag is not None:
             lock_ticks, callback_tick, queue_state, diag_flags = dma_diag
             row.update(
-                dma_lock_us=elapsed_us(0, lock_ticks),
+                dma_lock_us=elapsed_us(0, lock_ticks) if dma_attempted else None,
                 dma_callback_us=elapsed_us(dma_begin, callback_tick)
                 if dma_attempted and callback_tick else None,
                 dma_wake_lag_us=elapsed_us(callback_tick, end_tick)
@@ -299,14 +338,19 @@ def read_trace(path):
                 if done_tick and callback_tick else None,
             )
         if version >= 3:
-            row.update(slot=slot, slot_states=[SLOT_STATES[state] for state in slot_states],
+            row.update(direct_source=direct,
+                       event_to_submit_us=elapsed_us(event_tick, submit)
+                       if event_valid and stages & TRACE_SUBMIT else None,
+                       event_to_callback_us=elapsed_us(event_tick, callback)
+                       if event_valid and stages & TRACE_CALLBACK else None,
+                       slot=slot, slot_states=[SLOT_STATES[state] for state in slot_states],
                        slot_notifications=[(origin + n) & WORD_MASK if state else None
                                            for n, state in zip(slot_ordinals, slot_states)],
                        blocked=bool(stages & TRACE_BLOCKED),
                        event_to_blocked_us=elapsed_us(event_tick, start_tick)
                        if event_valid and stages & TRACE_BLOCKED else None,
                        dma_call_us=elapsed_us(dma_begin, end_tick) if dma_attempted else None,
-                       dma_return_to_nef_submit_us=elapsed_us(end_tick, submit) if stages & TRACE_SUBMIT else None,
+                       dma_return_to_nef_submit_us=elapsed_us(end_tick, submit) if dma_attempted and stages & TRACE_SUBMIT else None,
                        nef_submit_to_callback_us=elapsed_us(submit, callback) if stages & TRACE_CALLBACK else None,
                        callback_code=callback_code if stages & TRACE_CALLBACK else None,
                        encoded_bytes=encoded_bytes if stages & TRACE_CALLBACK else None,
@@ -346,7 +390,7 @@ def read_trace(path):
                                        opens=sink_state & 0x7fffffff,
                                        enabled=bool(sink_bytes >> 31),
                                        discarded_bytes=sink_bytes & 0x7fffffff)
-        queue_write_samples = [row for row in rows.values() if row.get('write_us') is not None]
+        queue_write_samples = [row for row in rows.values() if row.get('write_queue_before') is not None]
         buckets = {'lt_5ms': [], '5_20ms': [], '20_100ms': [], 'ge_100ms': []}
         for row in queue_write_samples:
             elapsed = row['write_us']
@@ -359,26 +403,56 @@ def read_trace(path):
                       queue_growth_samples=sum(r['write_queue_after'] > r['write_queue_before'] for r in group))
             for key, group in buckets.items() if group
         }
+    direct_rows = [(i, row) for i, row in rows.items() if row.get('direct_source')]
+    if direct_rows:
+        # Direct-source builds reuse the legacy DMA counters for startup ticks.
+        if trace.pop('dma_direct', None) is not None:
+            trace['startup_ticks'] = dict(pcm_done=hook[7], exists=hook[8], open=hook[9])
+        trace['direct_source'] = dict(
+            retained_submissions=len(direct_rows),
+            checks=sum('direct_check' in row for _, row in direct_rows),
+            review_ordinals=[i for i, row in direct_rows if row['capture_result'] == 0x330c
+                             and row['write_result'] == 0],
+            source_changes=[dict(ordinal=i, notification=row['notification'],
+                                 retained_for_review=row['capture_result'] == 0x330c,
+                                 write_result=row['write_result'],
+                                 event_to_callback_us=row['event_to_callback_us'],
+                                 check=row.get('direct_check'))
+                            for i, row in direct_rows if row['capture_result'] in (0x3307, 0x330c)
+                            or row.get('direct_check', {}).get('changed_blocks')],
+            unexpected_callbacks=[i for i, row in direct_rows if row['capture_result'] == 0x330d],
+            invalid_lengths=[i for i, row in direct_rows if row['capture_result'] == 0x330b])
     return trace, rows
+
+
+def capture_matches(row, payload_size):
+    # Older direct-source modules leave the pre-DMA marker on successful writes.
+    return row['capture_result'] == 0 or (
+        row.get('direct_source') and row['capture_result'] in (0x3305, 0x330c)
+        and row['write_result'] == 0 and row['encoded_bytes'] == payload_size
+        and payload_size > 0)
 
 
 def analyze(zrv, rst=None):
     stream = dict(records=0, missing_frames=0, timed_frames=0,
                   write_total_ms=0, write_max_ms=0, end_reason=None)
+    sizes = {}
     with zrv.open('rb') as source:
         if source.seek(0, 2) < PAGE_BYTES:
             raise ValueError('Truncated ZRV header')
         with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
             if ROW.unpack_from(data)[:4] != (ZRV_MAGIC, 13, Z62_TARGET, ROW.size):
                 raise ValueError('Expected a Z62 v13 ZRV')
-            frames = {ordinal: hashlib.sha256(payload).hexdigest()
-                      for ordinal, payload, _ in stream_frames(data, stream)}
+            frames = {}
+            for ordinal, payload, _ in stream_frames(data, stream):
+                frames[ordinal] = hashlib.sha256(payload).hexdigest()
+                sizes[ordinal] = len(payload)
     trace, rows = read_trace(rst) if rst else (None, {})
     valid_matches = {ordinal: rows[ordinal] for ordinal in frames
-                     if ordinal in rows and rows[ordinal]['capture_result'] == 0}
+                     if ordinal in rows and capture_matches(rows[ordinal], sizes[ordinal])}
     if trace and stream['end_reason'] is not None:
         if trace['written_records'] != stream['records'] or any(
-                ordinal in rows and rows[ordinal]['capture_result'] != 0 for ordinal in frames):
+                ordinal in rows and ordinal not in valid_matches for ordinal in frames):
             raise ValueError('RST counters or failed captures disagree with the ZRV')
     runs = []
     repeated_pairs = []
@@ -409,6 +483,9 @@ def analyze(zrv, rst=None):
                   contiguous_run_lengths=dict(sorted(Counter(map(len, runs)).items())),
                   repeated_runs=[run for run in runs if len(run) > 1])
     if trace:
+        if trace.get('direct_source'):
+            report['review_ordinals'] = [i for i in trace['direct_source']['review_ordinals']
+                                         if i in valid_matches]
         report.update(trace=trace, matched_valid_frames=len(valid_matches),
                       unpaired_valid_frames=len(frames) - len(valid_matches),
                       repeated_pairs_by_sample=dict(pair_samples), repeated_pairs=repeated_pairs,
@@ -435,7 +512,7 @@ def analyze(zrv, rst=None):
                                   capture_results={f'0x{code:04x}': count for code, count in sorted(
                                       Counter(row['capture_result'] for row in rows.values()).items())})
     if trace and trace['version'] >= 3:
-        metrics = ('event_to_capture_us', 'capture_to_dma_return_us', 'dma_call_us',
+        metrics = ('event_to_capture_us', 'event_to_submit_us', 'event_to_callback_us', 'capture_to_dma_return_us', 'dma_call_us',
                    'dma_lock_us', 'dma_post_us', 'dma_post_to_hw_change_us',
                    'dma_hw_change_us', 'dma_hw_busy_us', 'dma_hw_done_us',
                    'dma_hw_done_to_callback_us', 'dma_callback_us', 'dma_wake_lag_us',
