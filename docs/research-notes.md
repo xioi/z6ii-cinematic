@@ -2911,3 +2911,9 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - `artifacts/cfb-9mb-cold/cold/Z62APP.BIN` 与 V032 的 10 MB 计时版逐字节一致。用 `cmp -l` 和 Capstone 5.0.7 Thumb 反汇编对照 cold 与 probe。除模块偏移 32 的 CRC32 外，仅文件偏移 1242 和 40480 起的两组 movw/movt 立即数变化，分别从 10,004,095 和 10,000,000 改为 9,004,095 和 9,000,000。64 B 前缀时含对齐余量单次申请 9,007,103 B。
 - Python 3.13.5，Unicorn 2.1.4。使用 `tools/test_class_pool_unicorn.py` 回放 V028 池预算，保留 PCM 预留条件下 9 MB 取得七槽、10 MB 取得六槽。检查分配边界、对齐及重叠、PCM 分配、NEF 描述符和释放。另运行 `tools/test_startup_writes_unicorn.py` 和 `tools/test_movie_duration_unicorn.py`。48 项单测、14 种构建通过。release、nightly、Class 45、10 MB 无预写计时版及自动清理版与之前产物一致。
 - 对照目标是观察没有待机文件写入时减小槽容量是否改变首块延迟和阻塞。模拟无法验证真实槽数、首录表现或编码器的越界停写。仅插 CFB 冷启动，保持 V032 设置，保留首段和第二段 ZRV/RST，比较实际槽数、首帧写入、首个 2 MiB 分块、阻塞与超限记录。
+
+### CFexpress 9 MB 动态槽无预写实录 V035（Z6II C 1.70）
+
+- 用户确认未卡顿。A 卡模块与 `02dae29` 上一节探针逐字节一致。只读检查，只有一段新增录像。Python 3.13.5 使用 `tools/analyze_zrv_source.py` 的 `analyze` 和 `read_trace` 分析 `/Volumes/Untitled/Z62V035.ZRV` 和同名 RST，SHA-256 分别为 `3b209c8730911f52050da31555f4f18d15c30a798ba03100190efcc013f29616` 和 `1bc551a9e8b0ef41aea3aa6de4a5a9e4f788ed3c3f6a22e79767bcc1f30fe53f`。RST 副本在 `artifacts/cfb-9mb-cold/Z62V035.RST`。无 RCW1，旧 Z62W000.BIN 哈希仍与 V034 相同。
+- ZRV v13，3840×2160，30000/1001，12 位，MOV sink 开启。RST v24 记录七个输出槽，Class 45 两个、Class 15 和 74 各一个、通用池 0 一个、池 1 两个，单次申请 9,007,103 B。PCM 已分配，317,352 个样本帧。211 次尝试含 3 次预卷，208 个有效载荷均不同，全部匹配 RST，写入结果均为 0。无阻塞、缺帧或 0x330b。最大载荷 7,233,359 B。两条 0x330c 为源采样变化标记，仅凭该标记无法判断可见撕裂。
+- RST 首帧写入 35.6285 ms，全段最长 42.3094 ms。RSW1 偏移 4096 的首个 2 MiB 分块耗时 16.581 ms，匹配提交 3 次共 8.269 ms，其他同步请求 6 次共 2.519 ms。模块在 7092.148 ms 观察到原厂录像失活。V032 同一块为 368.742 ms。此次首写本身较短，未测试七槽能否承受此前的长延迟。V028 同样七槽时曾出现阻塞，单次短测无法证明容量改变解决了首录问题，也未触及硬件超限边界。保持 release 默认配置不变。
