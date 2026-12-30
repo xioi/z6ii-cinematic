@@ -607,9 +607,13 @@ static z62_u32 raw12_export_write(int file,void *buffer,z62_u32 size)
             rv_start_chunk=row;
         }
 #endif
+        /* The file service can block across a return to live view. Only
+         * direct CFexpress writes may open the NVMe arbitration window. */
+        const int mxic_write=Z62_RAW12_VIDEO_DIRECT_WRITE && raw12_export_direct_enabled &&
+                             rv_mxic_win.probe_done;
         int rv_mxic_coarse=0;
         z62_u32 rv_mxic_t0=0;
-        if(rv_mxic_win.probe_done) {
+        if(mxic_write) {
             rv_mxic_anchor=rv_mxic_sp();
             rv_mxic_buf_begin=(z62_u32)request.buffer;
             rv_mxic_buf_end=rv_mxic_buf_begin+count;
@@ -632,7 +636,7 @@ static z62_u32 raw12_export_write(int file,void *buffer,z62_u32 size)
         z62_u32 result=RH_CALL(0x105c17e5,z62_u32,int,void *,z62_u32,z62_u32 *)(file,&request,count,&actual);
 #endif
 #if Z62_RAW12_VIDEO_MXIC_WINDOW
-        if(rv_mxic_win.probe_done) {
+        if(mxic_write) {
             __atomic_store_n(&rv_mxic_active,0u,__ATOMIC_RELEASE);
             if(rv_mxic_coarse) rv_mxic_end((result || actual!=count) ? 0u : actual,RH_WORD(RH_TICK)-rv_mxic_t0);
         }

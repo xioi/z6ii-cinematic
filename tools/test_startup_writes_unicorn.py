@@ -5,12 +5,16 @@ import struct
 import sys
 from pathlib import Path
 
+from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_R2, UC_ARM_REG_R3)
 from test_class_pool_unicorn import Harness, HEAP_BASE, MODULE_BASE, TICK_PAGE
 
 CLEAN = 0x1034bdac
 WRITE = 0x104739c8
+FILE_SERVICE = 0x105c17e4
+CONTROL = 0x20012618
+VIDEO = 0x01000002
 SUBMIT = 0x10518470
 OTHER_RETURN = 0x10516a34
 DATA_RETURN = 0x1051676a
@@ -23,15 +27,29 @@ class WriteHarness(Harness):
         super().__init__(path)
         symbols = json.loads(Path(str(path) + '.json').read_text())['symbols']
         self.sym.update({k: MODULE_BASE + v for k, v in symbols.items()})
-        for page in (0x10473000, 0x10516000, 0x10518000, 0xc1811000, 0x20012000, 0x20015000):
+        for page in (0x10473000, 0x10516000, 0x10518000, 0x105c1000,
+                     0xc1811000, 0x20012000, 0x20015000):
             self.uc.mem_map(page, 4096)
         self.write32(ACTIVE, 1)
         self.write32(TICK, 0xffff0000)
         self.write32(self.sym['rv_mxic_win'] + 18 * 4, 1)  # probe_done
         self.write32(self.sym['rv_mxic_orig_submit'], SUBMIT | 1)
         self.write32(self.sym['rv_write_trace_stage'], 3)
-        self.write32(self.sym['rv_write_trace_ordinal'], 1)
+        if 'rv_write_trace_ordinal' in self.sym:
+            self.write32(self.sym['rv_write_trace_ordinal'], 1)
+        self.changes = []
+        self.uc.hook_add(UC_HOOK_MEM_WRITE, self.track_control, begin=CONTROL, end=CONTROL + 3)
+        self.service = []
         self.count = 0
+
+    def track_control(self, uc, access, address, size, value, user_data):
+        self.changes.append(value)
+
+    def set_video(self):
+        self.write32(CONTROL, VIDEO)
+        self.write32(0x20012490, 0x00940002)
+        self.write32(0x200124a0, 0x00940002)
+        self.write32(0x20015010, 0xf8f8fc00)
 
     def submit(self, caller):
         self.uc.reg_write(UC_ARM_REG_R2, 0)
@@ -41,6 +59,11 @@ class WriteHarness(Harness):
 
     def _hook(self, uc, address, size, user_data):
         if address == CLEAN:
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+        elif address == FILE_SERVICE:
+            self.service.append((self.read32(self.sym['rv_mxic_active']), self.read32(CONTROL)))
+            self.write32(uc.reg_read(UC_ARM_REG_R3), uc.reg_read(UC_ARM_REG_R2))
+            uc.reg_write(UC_ARM_REG_R0, 0)
             uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
         elif address == WRITE:
             self.resume = uc.reg_read(UC_ARM_REG_LR)
@@ -61,7 +84,33 @@ class WriteHarness(Harness):
             super()._hook(uc, address, size, user_data)
 
 
+def check_sd(path):
+    # A cached discovery or a missing CFB controller must never arm an SD write.
+    for original in (0, SUBMIT | 1):
+        h = WriteHarness(path)
+        h.write32(h.sym['raw12_export_direct_enabled'], 0)
+        h.write32(h.sym['rv_mxic_orig_submit'], original)
+        h.set_video()
+        for active in (1, 0):
+            h.write32(ACTIVE, active)
+            status = h.call('raw12_export_write', [1, HEAP_BASE, 4096])
+            if status or h.read32(CONTROL) != VIDEO:
+                raise AssertionError('SD write failed or changed video control')
+        if h.service != [(0, VIDEO)] * 2 or h.count or h.changes:
+            raise AssertionError(f'SD activated NVMe window: {h.service}')
+    print(f'{path}: SD isolation passed')
+
+
 def check_writes(path):
+    check_sd(path)
+    h = WriteHarness(path)
+    h.set_video()
+    status = h.call('raw12_export_write', [1, HEAP_BASE, 4096])
+    if status or h.count != 2 or h.changes != [0, VIDEO] or h.service:
+        raise AssertionError('CFB submit window missing or not restored')
+    print(f'{path}: CFB window passed')
+    if 'rv_start_writes' not in h.sym:
+        return
     h = WriteHarness(path)
     base = h.sym['rv_start_writes']
     for i in range(13):

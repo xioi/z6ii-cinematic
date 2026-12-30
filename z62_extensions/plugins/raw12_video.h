@@ -2073,8 +2073,6 @@ static z62_u32 rv_start(void)
     rv_mxic_win.last_event=rv_mxic_win.last_status=0;
     for(z62_u32 i=0;i<4u;++i) rv_mxic_win.first[i]=rv_mxic_win.last[i]=0;
     rv_mxic_restore_control=0;
-    rv_mxic_discover();
-    rv_mxic_install();
 #endif
     rv_raster_ctx_ptr=RH_WORD(0xc18096a8u);
     rv_raster_ctx_flag=rv_raster_ctx_mask=0;
@@ -2365,6 +2363,13 @@ static z62_u32 rv_start(void)
         return 0x3201;
     }
     rv_diag_open_done=RH_WORD(RV_TICK);
+#if Z62_RAW12_VIDEO_MXIC_WINDOW
+    /* Auto can fall back to B. Wait for the actual volume before touching NVMe. */
+    if(Z62_RAW12_VIDEO_DIRECT_WRITE && raw12_export_direct_enabled) {
+        rv_mxic_discover();
+        rv_mxic_install();
+    }
+#endif
 #if Z62_RAW12_VIDEO_HPLUS_TABLE
     z62_u32 hplus_addrs[4]={0x20012490u,0x200124a0u,0x20012618u,0x20015010u};
     z62_u32 hplus_table=0xc18a96acu+RV_HPLUS_MODE_INDEX*0x24u;
@@ -2381,6 +2386,9 @@ static z62_u32 rv_start(void)
     }
 #endif
     if(rv_write_header()) {
+#if Z62_RAW12_VIDEO_MXIC_WINDOW
+        rv_mxic_remove();
+#endif
         RH_CALL(0x105c1749,z62_u32,int)(rv_file);
         rv_file=-1;
         rv_release();

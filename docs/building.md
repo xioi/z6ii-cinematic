@@ -114,7 +114,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-video-direct-write` | 用直接加锁写接口 `0x104739c9` 替代文件服务 `0x105c17e5` | 只与 `--raw12-video` 一起使用；真机空闲基准约 88 MB/s |
 | `--raw12-video-coalesce-gaps` | 将缺帧占位页放入输出槽预留前缀，与下一帧合并为一次文件服务写调用 | 只与 `--raw12-video` 一起使用；默认关闭，尚未真机验证 |
 | `--raw12-video-10bit` | 测试用：录制前把 12bit 样本右移 2 位（快速批量位操作）按 10-bit 压缩 | 只与 `--raw12-video` 一起使用；覆盖菜单并写入 `header[15]=10`，尚未真机验证 |
-| `--raw12-video-mxic-window` | 测试用：Z7II 式在 NVMe 写提交前后清零/恢复 `0x20012618` 并校验模式见证字 | 只与 `--raw12-video` 一起使用；建议同时加 `--raw12-video-mxic-test` 写诊断页；尚未真机验证 |
+| `--raw12-video-mxic-window` | 仅在 CFexpress 直接写路径控制 `0x20012618`，SD 文件服务跳过 MXIC 控制 | 只与 `--raw12-video` 一起使用；建议同时加 `--raw12-video-mxic-test` 写诊断页；尚未真机验证 |
 | `--raw12-video-wide-dma` | 测试用：把裁剪区按 30400×108 的宽行连续跨度交给 raster DMA，抽样校验失败或超时则自动回退原 2880×1080 裁剪复制 | 只与 `--raw12-video` 一起使用；状态写入 RST 扩展字 `dma_wide.ok/failed`；真机已确认无提速，不建议启用 |
 | `--raw12-video-advance2` | 测试用：复制期间 preview frontend 最多前进 2 格时，若裁剪区源采样未变且几何校验通过则放行 | 只与 `--raw12-video` 一起使用；4 槽环在第 3 次前进才复用源槽；尚未真机验证 |
 | `--raw12-video-tear-probe` | 实验性 3840×2160 直连撕裂探针，增加九区采样，不改变放行条件 | 依赖 `--raw12-video-direct-source`、`--raw12-video-source-trace`，与写卡基准 `--raw12-video-write-bench` 互斥，不保证画面完整 |
