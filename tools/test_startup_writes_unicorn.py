@@ -118,6 +118,10 @@ class CheckpointHarness(WriteHarness):
 def check_checkpoint(path):
     h = CheckpointHarness(path)
     h.set_video()
+    if h.class45_probe:
+        h.add_sim_class(45, 0xbb97d000, 33_177_600, 16_588_800, mode=0, units=2)
+        if h.call('rv_uhd_allocate_10mb', [64]) != 2:
+            raise AssertionError('Class 45 allocation failed before checkpoint')
     h.write32(h.sym['rv_active_slots'], 2)
     h.write32(h.sym['rv_capacity'], 10_000_000)
     h.write32(h.sym['rv_file_offset'], 4096)
@@ -127,6 +131,11 @@ def check_checkpoint(path):
     header = struct.unpack('<57I', h.snapshot)
     if header[:3] != (0x31535652, 2, 0) or header[12] != 2 or header[14] != 10_000_000:
         raise AssertionError('wrong checkpoint contents')
+    if h.class45_probe:
+        from analyze_zrv_source import read_allocations
+        allocations = read_allocations(h.snapshot, 64)
+        if [(a['backend'], a['pool']) for a in allocations] != [('class', 45)] * 2:
+            raise AssertionError('Expected two Class 45 allocations in the SD snapshot')
     if h.changes or h.read32(h.sym['rv_file_offset']) != 4096 or h.read32(h.sym['rv_card_write_calls']):
         raise AssertionError('checkpoint disturbed ZRV counters or MXIC')
     print(f'{path}: startup checkpoint passed')

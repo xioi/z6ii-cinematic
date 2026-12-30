@@ -2859,3 +2859,10 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 两份 RVS 均为 v2、原因 0，与各自 RST 的分配记录一致。池 0 和 1 各申请 10,006,527 B，净载荷各 10 MB，无 class 分配。两段均为 3840×2160、12 位、30000/1001、B 卷、Suppress MOV 开启。启动计时各 12 条，MXIC probe_done、windows、submits、faults 均为零。两段均观察到 movie_inactive，分别约 59.9 和 49.0 ms 后进入关闭流程，end_reason=2，capture_error=0。PCM 各有 173,160 和 365,352 个采样帧，均有一个部分音频组，未验证音频连续性。
 - 两段的有效载荷分别为 36/120 和 66/237，各段内部无重复哈希，均与 RST 匹配。按有效数 × 30000 / (1001 × 时间线位置数) 得到 8.99 和 8.35 fps。缺失的 84 和 171 帧均为 0x3309，每次都有一槽在写入，另一槽在等待写入或编码。单帧写入中位 98.34 和 97.03 ms，最长 127.61 和 523.03 ms。NEF 回调中位 27.27 和 28.28 ms。按实际平均载荷估计，仅画面满帧就需要约 214 和 205 MB/s。文件大小除以时间线时长只有约 64 和 57 MB/s，这是本次录像的有效吞吐，不能当作卡的独立测速。
 - 两段短测支持通用双槽方案在此次条件下能完成收尾。由于槽数、分配来源、启动时序同时变化，尚不能将之前粉屏归因于特定内存池或槽数，也不能据此确认长录稳定。没有修改默认构建。
+
+### 4K 30p SD 双槽 Class 45 对照构建（Z6II C 1.70）
+
+- 对照为上一节 V021/V022 的通用双槽版。基于 `2a19a59`，`python3 z62_extensions/tools/build.py --profile release --raw12-video-startup-probe --raw12-video-uhd-class45-probe --output artifacts/sd-class45/probe/Z62APP.BIN --force`，96,828 B，SHA-256 `df8800ffdba51392998d570cdce41493a33cf99cf836f15aac9957e231a0cf45`。与 `artifacts/sd-two-slot/probe/Z62APP.BIN.json` 对比，清单的 configuration 仅新增 Class 45 开关。用 cmp 核实重新生成的通用双槽版、release 和 nightly 分别与上一轮对应构建相同。
+- 仅改变两个输出槽的分配策略。每槽净载荷 10,000,000 B，64 B 前缀时申请 10,006,527 B。通过现有 class 分配与重叠检查获取两个独立的 Class 45 句柄，即使首块能容纳两个输出也不共享。实际占用由原厂块大小决定。保留通用池分配的页、跟踪和音频，SD 文件服务、MXIC 隔离、预览直连、RVS 和首写诊断不变。若不足两块则释放已申请的块并按已有 0x3002 路径中止 RAW 启动。
+- Python 3.13.5、Unicorn 2.1.4，分别用 `tools/test_class_pool_unicorn.py`、`tools/test_startup_writes_unicorn.py` 与 `tools/test_movie_duration_unicorn.py` 运行上述模块。Class 45 按既有模型使用两块各 16,588,800 B。模拟覆盖独立句柄、零块、单块、单块容量超两槽、第二块与预览重叠、无其他输出池回退、回滚及 PCM。模拟 RVS 实际解出两笔 Class 45，SD 写入无 MXIC 控制。11 个构建、46 项单测、生成头与 Python 编译通过。链接器仍有 RWX 警告。模拟不验证真机预览恢复。
+- 仅插 SD 卡，沿用 Auto、4K 30p、12 位、Suppress MOV 开启，短录后对比停录画面及 RVS/RST/ZRV。若粉屏重现，需先核对两笔分配与实际写入时序。正常短录也不能排除多槽积压或其他 class 的影响。当前对照版真机待测。

@@ -54,7 +54,9 @@ class Harness:
         symbols = metadata['symbols']
         if 'rv_alloc_log' not in symbols:
             raise ValueError('Allocation tests require a module built with --raw12-video-source-trace')
-        self.two_slot_probe = metadata.get('configuration', {}).get('raw12_video_uhd_two_slot_probe', False)
+        config = metadata.get('configuration', {})
+        self.two_slot_probe = config.get('raw12_video_uhd_two_slot_probe', False)
+        self.class45_probe = config.get('raw12_video_uhd_class45_probe', False)
         self.image_end = MODULE_BASE + metadata['image_bytes']
         self.sym = {name: MODULE_BASE + symbols[name] for name in SYMBOLS}
         for name in OPTIONAL_SYMBOLS:
@@ -295,6 +297,43 @@ def uhd_harness(module_path, pool1):
     h.add_sim_class(45, 0xbb97d000, 33177600, 16588800, mode=0, units=2)
     h.add_sim_class(15, 0xdda4c800, 5 * 3459072, 3459072, mode=1, units=5)
     return h
+
+
+def check_class45_probe(module_path):
+    request = ((UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095) + 4095
+    base, block = 0xbb97d000, 16_588_800
+    # Other classes and both generic pools are available in all cases.
+    # An unusually large single lease must not substitute for two handles.
+    for units, size, overlap, expected in ((2, block, False, 2), (1, block, False, 0),
+                                            (0, block, False, 0), (1, block * 2, False, 0),
+                                            (2, block, True, 0)):
+        h = uhd_harness(module_path, 22_183_808)
+        h.add_sim_class(45, base, 2 * block, size, mode=0, units=units)
+        if overlap:
+            h.write32(h.sym['rv_preview_slots'], base + block)
+        count = h.call('rv_uhd_allocate_10mb', [64])
+        check(count == expected, 'Class 45 isolation or rollback failed')
+        check(h.read32(h.sym['rv_arena_count']) == count, 'partial Class 45 lease retained')
+        check(not h.pool_calls and h.class_queries == [(45, request)] * (2 if units else 1),
+              'Class 45 probe queried another pool')
+        check(len(h.class_allocs) == units and len({a[0] for a in h.class_allocs}) == units,
+              'expected separate Class 45 tokens')
+        if count:
+            outputs = [h.read32(h.sym['rv_output'] + i * 4) for i in range(2)]
+            check(outputs == [base + 64, base + block + 64], 'wrong Class 45 outputs')
+            check(all(h.read32(h.sym['rv_input'] + i * 4) == 0 for i in range(2)),
+                  'unexpected private input')
+            check([entry[:2] for entry in h.log_entries()] == [(23 | (0x80 | 45) << 8, request)] * 2,
+                  'wrong allocation trace')
+            h.uc.mem_map(h.pool_alloc_next, 0x120000)
+            h.call('rv_pcm_start', [])
+            check(h.read32(h.sym['rv_pcm_owner']) != 0, 'Class 45 PCM startup failed')
+            h.call('rv_large_release', [])
+        else:
+            check(not any(h.read32(h.sym['rv_slot_carved'] + i * 4) for i in range(2)),
+                  'partial slot marked active')
+        check(len(h.class_frees) == units and len(set(h.class_frees)) == units and
+              all(cls == 45 for _, cls in h.class_frees), 'incorrect Class 45 release')
 
 
 def check_two_slot_probe(module_path):
@@ -669,7 +708,10 @@ def run_tests(module_path):
 
     if 'rv_direct_source' in h.sym:
         check_uhd_capacity(module_path)
-        if h.two_slot_probe:
+        if h.class45_probe:
+            check(h.two_slot_probe, 'Class 45 probe missing two-slot diagnostics')
+            check_class45_probe(module_path)
+        elif h.two_slot_probe:
             check_two_slot_probe(module_path)
         elif 'rv_uhd_allocate_10mb' in h.sym:
             check_uhd_10mb(module_path)

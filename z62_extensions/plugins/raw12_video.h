@@ -38,6 +38,9 @@ static z62_u32 rv_gap_write_pages;
  * let the v13 writer preserve gaps on the output timeline. Each slot copies
  * only the cropped video region from the native preview ring. */
 #define RV_SLOTS 10
+#ifndef Z62_RAW12_VIDEO_UHD_CLASS45_PROBE
+#define Z62_RAW12_VIDEO_UHD_CLASS45_PROBE 0
+#endif
 #ifndef Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE
 #define Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE 0
 #endif
@@ -623,12 +626,29 @@ static z62_u32 rv_arena_try_carve(z62_u32 align,z62_u32 bytes)
 }
 
 static z62_u32 rv_arena_carve(z62_u32 align,z62_u32 bytes,z62_u32 request,
-                              z62_u32 pool1_reserve,int generic_only)
+                              z62_u32 pool1_reserve,int two_slot_probe)
 {
+#if Z62_RAW12_VIDEO_UHD_CLASS45_PROBE
+    if(two_slot_probe) {
+        /* Each output needs a distinct Class 45 handle. Do not reuse
+         * leftover space or fall through to the general allocator. */
+        if(rv_arena_count>=RV_ARENAS) return 0;
+        struct rv_arena *arena=&rv_arenas[rv_arena_count];
+        arena->class_id=45u;
+        if(!rv_arena_try_class(arena->class_id,request,(z62_u32)&rv_arena_tokens[rv_arena_count],
+                               &arena->handle,&arena->raw,&arena->allocated)) return 0;
+        ++rv_arena_count;
+        arena->cursor=arena->raw;
+        arena->end=arena->raw+arena->allocated;
+        z62_u32 address=rv_arena_try_carve(align,bytes);
+        arena->cursor=arena->end;
+        return address;
+    }
+#endif
     for(z62_u32 attempt=0;attempt<=RV_ARENAS;++attempt) {
         z62_u32 address=rv_arena_try_carve(align,bytes);
         if(address) return address;
-        if(!rv_arena_new(request,pool1_reserve,generic_only)) return 0;
+        if(!rv_arena_new(request,pool1_reserve,two_slot_probe)) return 0;
     }
     return 0;
 }
@@ -652,7 +672,7 @@ static __attribute__((used,noinline)) void rv_large_release(void)
 
 static z62_u32 rv_large_allocate_range(
     z62_u32 minimum,z62_u32 slots,z62_u32 input_bytes,z62_u32 output_size,
-    z62_u32 output_prefix,z62_u32 output_alignment,z62_u32 pool1_reserve,int generic_only)
+    z62_u32 output_prefix,z62_u32 output_alignment,z62_u32 pool1_reserve,int two_slot_probe)
 {
     rv_large_release();
     for(z62_u32 i=0;i<RV_SLOTS;++i) rv_slot_carved[i]=0;
@@ -663,10 +683,10 @@ static z62_u32 rv_large_allocate_range(
     for(z62_u32 i=0;i<slots;++i) {
         z62_u32 input=0;
         if(input_bytes) {
-            input=rv_arena_carve(64u,input_bytes,request,pool1_reserve,generic_only);
+            input=rv_arena_carve(64u,input_bytes,request,pool1_reserve,two_slot_probe);
             if(!input) goto fail;
         }
-        z62_u32 output_base=rv_arena_carve(output_alignment,output_size,request,pool1_reserve,generic_only);
+        z62_u32 output_base=rv_arena_carve(output_alignment,output_size,request,pool1_reserve,two_slot_probe);
         if(!output_base) {
             if(i>=minimum) return i;
             goto fail;

@@ -119,6 +119,17 @@ class FeatureTableTests(unittest.TestCase):
         self.assertFalse(feature_table.validate_configuration(values))
         self.assertTrue(feature_table.validate_configuration(dict(values, raw12_video_write_bench=True)))
 
+    def test_class45_probe_requires_two_slot_diagnostics(self):
+        flag = 'raw12_video_uhd_class45_probe'
+        for profile in ('nightly', 'release'):
+            self.assertNotIn(flag, feature_table.resolve_features(dict(profile=profile)))
+        self.assertTrue(feature_table.validate_configuration({flag: True}))
+        values = dict(profile='release', raw12_video_large_slots=True, raw12_video_class_pool=True)
+        values[flag] = True
+        self.assertIn('raw12_video_uhd_two_slot_probe', feature_table.resolve_features(values))
+        self.assertFalse(feature_table.validate_configuration(values))
+        self.assertTrue(feature_table.validate_configuration(dict(values, raw12_video_write_bench=True)))
+
     def test_profiles_are_valid_and_resolve_features(self):
         feature_table.validate_profiles()
         self.assertIn('nightly', feature_table.PROFILES)

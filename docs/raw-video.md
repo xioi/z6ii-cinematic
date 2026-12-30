@@ -15,6 +15,8 @@ RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文
 
 **双槽隔离测试。** 仅在显式指定 `--raw12-video-uhd-two-slot-probe` 的构建中，4K 直连从通用池 0 和 1 各申请一个 10 MB 输出槽，任何目标卡均使用双槽。无法取得两槽时中止 RAW 启动。B 卷写完 ZRV 文件头后，模块在采帧前尝试写入并关闭独立的 `RVSxxx.BIN`。用 `python3 tools/analyze_zrv_source.py RVSxxx.BIN` 读取，原因码 `0x0000` 表示启动快照。该文件单独编号，未必与 ZRV 同号。实机仅插 SD 卡录制 4K 30p，两段短片均正常停录，未报告粉屏。两段有效帧率分别为 8.99 和 8.35 fps，均有大量缺帧。槽数、内存来源和启动写入时序同时变化，仍不能确定粉屏原因。
 
+**Class 45 双槽对照。** `--raw12-video-uhd-class45-probe` 启用同样的 4K 双槽测试，两个 10 MB 输出槽分别占用独立的 Class 45 块。不能取得两块时中止 RAW 启动，不向其他池申请输出槽。仅插 SD 卡，保持 Auto、4K 30p、12 位、Suppress MOV 开启。短录并观察停录后能否恢复预览。保留 RVS、RST 和 ZRV。成功启动时 RVS 中应有两条 Class 45 分配。此版本未经真机验证，可能粉屏或卡死。
+
 **首段早停排查。** `nightly` 或显式加 `--raw12-video-startup-probe` 的诊断构建在 ZRV 的 MXD1 页记录前 12 次分块写入。请配对保留同名 ZRV 和 RST。用 `python3 tools/analyze_zrv_source.py Z62Vxxx.ZRV Z62Vxxx.RST` 查看 `stream.startup_writes`。原厂状态退出时间是模块首次观察到的时间。双槽版的两段 SD 实录均取得 12 条计时记录。CFexpress 首段早停仍待验证。
 
 **4K 短录步骤。** 在视频菜单选择 2160p 24p 或 30p，在模块菜单选择 `RAW video = 12-bit`、`ZRV card = A (CFB)` 和 `Suppress MOV = On`。短录后检查 ZRV 和 RST。若报 `0x3002`，检查启动分配记录。
@@ -160,6 +162,8 @@ RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v
 **SD only.** When `ZRV card = Auto` opens volume B, the ZRV, RST and volume B startup diagnostics use the native file service without CFexpress MXIC control. A previous build showed pink noise and froze after a 4K 30p recording with only an SD card inserted. Pink noise was reported again after disabling MXIC control on SD. The cause remains unknown. Avoid relying on this setup for production work.
 
 **Two-slot diagnostic.** Builds with `--raw12-video-uhd-two-slot-probe` request one 10 MB output from each generic pool for direct 4K capture on either card. RAW startup stops if either allocation fails. On volume B, after writing the ZRV header and before capturing frames, the module attempts to write and close an independently numbered `RVSxxx.BIN`. Read it with `python3 tools/analyze_zrv_source.py RVSxxx.BIN`. Reason `0x0000` indicates a startup snapshot. Two short 4K 30p clips recorded with only an SD card inserted stopped normally with no reported pink noise. They contained just 8.99 and 8.35 unique frames per second. The slot count, memory pools and startup timing all changed, so the cause of the pink noise remains uncertain.
+
+**Class 45 comparison.** `--raw12-video-uhd-class45-probe` runs the same 4K two-slot test with a separate Class 45 block for each 10 MB output. RAW startup stops if either block is unavailable. No other pool supplies video outputs. Use only the SD card with Auto, 4K 30p, 12-bit RAW and Suppress MOV enabled. After a short clip, check whether live view resumes. Keep the RVS, RST and ZRV files. A successful startup snapshot should show two Class 45 allocations. This build has not been tested on camera and may cause pink noise or a freeze.
 
 **Early stop on the first clip.** The `nightly` profile and builds with `--raw12-video-startup-probe` log the first 12 write calls in the MXD1 page of the ZRV. Keep both the ZRV and the matching RST. Run `python3 tools/analyze_zrv_source.py Z62Vxxx.ZRV Z62Vxxx.RST` and inspect `stream.startup_writes`. The reported stop time is when the module first observed the inactive movie state. Both SD clips from the two-slot build contained all 12 timing records. The CFexpress early stop still needs investigation.
 
