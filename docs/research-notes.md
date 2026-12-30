@@ -2866,3 +2866,10 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 仅改变两个输出槽的分配策略。每槽净载荷 10,000,000 B，64 B 前缀时申请 10,006,527 B。通过现有 class 分配与重叠检查获取两个独立的 Class 45 句柄，即使首块能容纳两个输出也不共享。实际占用由原厂块大小决定。保留通用池分配的页、跟踪和音频，SD 文件服务、MXIC 隔离、预览直连、RVS 和首写诊断不变。若不足两块则释放已申请的块并按已有 0x3002 路径中止 RAW 启动。
 - Python 3.13.5、Unicorn 2.1.4，分别用 `tools/test_class_pool_unicorn.py`、`tools/test_startup_writes_unicorn.py` 与 `tools/test_movie_duration_unicorn.py` 运行上述模块。Class 45 按既有模型使用两块各 16,588,800 B。模拟覆盖独立句柄、零块、单块、单块容量超两槽、第二块与预览重叠、无其他输出池回退、回滚及 PCM。模拟 RVS 实际解出两笔 Class 45，SD 写入无 MXIC 控制。11 个构建、46 项单测、生成头与 Python 编译通过。链接器仍有 RWX 警告。模拟不验证真机预览恢复。
 - 仅插 SD 卡，沿用 Auto、4K 30p、12 位、Suppress MOV 开启，短录后对比停录画面及 RVS/RST/ZRV。若粉屏重现，需先核对两笔分配与实际写入时序。正常短录也不能排除多槽积压或其他 class 的影响。当前对照版真机待测。
+
+### SD 4K 30p Class 45 双槽实录 V023（Z6II C 1.70）
+
+- 只读检查 B 卷，模块 SHA-256 与上一节 `81dde5c` 对照版相同。Python 3.13.5 使用 `tools/analyze_zrv_source.py` 的 `read_start_diag`、`read_trace` 和 `analyze`。本地 `artifacts/sd-class45/sd-30p/` 仅保留经 cmp 校验的 RVS002.BIN 和 Z62V023.RST。用 `python3 tools/analyze_zrv_source.py "/Volumes/NIKON Z 6_2/Z62V023.ZRV" artifacts/sd-class45/sd-30p/Z62V023.RST` 配对复核。输入 SHA-256 分别为 RVS `238e830552b6bfafda77af91427da47181c890470fa84fca91ab19ca7a7fc12b`、RST `eb43e15bea757830e18a55b5be3fd3c0de5de0160cb0cf9fa33da257b82c18da`、ZRV `a9e1f9ed4153f54389cd9b116b7f6e726568de54eae9dd8dea1937ddd590e51c`。
+- RVS 原因码 0，分配记录与 RST 一致，两个输出均为 Class 45，各申请 10,006,527 B，块大小 16,588,800 B，可用块数在两次申请前依次为 2 和 1。两个槽分别写出 14 和 13 帧。ZRV v13，3840×2160，12 位，30000/1001，MOV sink 启用。MXIC 的 windows、faults 和 submits 都为零。27 个载荷都与 RST 匹配，段内哈希无重复，写入返回码均为 0。音频有 125,112 个采样帧和一个部分组，未验证连续性。
+- RST 记录 60 次无空槽，均有一槽正在写入，另一槽编码或待写各 30 次。前 85 个时间线位置中有 58 个缺帧，序号 86、87 的两次阻塞发生在末帧之后，未写入 ZRV。有效帧率约 9.52 fps。单帧写入中位 97.36 ms，最长 129.21 ms，NEF 提交到回调中位 30.77 ms。与通用双槽 V021/V022 的写入中位 98.34/97.03 ms 接近。
+- 以 RAW 启动为零点，末帧写入区间为 3088.636–3190.839 ms，模块首次观察原厂录像退出为 3119.548 ms，进入关闭流程为 3190.848 ms，相隔 71.300 ms。ZRV 尾部 end_reason=2，RST capture_error=0。用户确认预览正常恢复，无粉屏。此次两笔 Class 45 分配和 SD 写入积压同时存在而未触发粉屏。仍无法区分其他内存池、更多槽位与较长排队时间的影响，未改变默认分配。
