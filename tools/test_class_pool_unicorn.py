@@ -39,7 +39,7 @@ SYMBOLS = ('rv_class_try_allocate', 'rv_allocate_slot', 'rv_free_slot_buffer',
            'rv_alloc_log', 'rv_alloc_count', 'rv_frame_bytes', 'rv_preview_slots',
            'rv_class_tokens', 'rv_large_allocate_slots', 'rv_large_release',
            'rv_arena_count', 'rv_arena_tokens', 'rv_slot_carved', 'rv_input', 'rv_output')
-OPTIONAL_SYMBOLS = ('rv_tear_scan', 'rv_source_hash_parts', 'raw12_hook_frames', 'rv_uhd_allocate_10mb', 'rv_capacity', 'rv_fill_job',
+OPTIONAL_SYMBOLS = ('rv_pcm_start', 'rv_pcm_owner', 'rv_tear_scan', 'rv_source_hash_parts', 'raw12_hook_frames', 'rv_uhd_allocate_10mb', 'rv_capacity', 'rv_fill_job',
                     'rv_callback', 'rv_source_hash', 'rv_direct_source', 'rv_direct_hash',
                     'rv_state', 'rv_desc', 'rv_length', 'rv_crop_x', 'rv_crop_y', 'rv_height',
                     'raw12_single_pitch', 'rv_start_tick', 'rv_slot_ready_wait',
@@ -196,14 +196,14 @@ class Harness:
         if address == STUB_INVALIDATE:
             uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
             return
-        if address == STUB_POOL_FREE:
-            self.pool_calls.append(('free', uc.reg_read(UC_ARM_REG_R0)))
-            uc.reg_write(UC_ARM_REG_R0, 0x400000 if self.generic_available else 0)
-            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
-            return
-        if address == STUB_POOL_LARGEST:
-            self.pool_calls.append(('largest', uc.reg_read(UC_ARM_REG_R0)))
-            uc.reg_write(UC_ARM_REG_R0, 0x200000 if self.generic_available else 0)
+        if address in (STUB_POOL_FREE, STUB_POOL_LARGEST):
+            pool = uc.reg_read(UC_ARM_REG_R0)
+            largest = address == STUB_POOL_LARGEST
+            self.pool_calls.append(('largest' if largest else 'free', pool))
+            available = 0x200000 if largest else 0x400000
+            if self.pool_limits is not None:
+                available = self.pool_limits[pool]
+            uc.reg_write(UC_ARM_REG_R0, available if self.generic_available else 0)
             uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
             return
         if address == STUB_POOL_ALLOC:
@@ -299,14 +299,17 @@ def uhd_harness(module_path, pool1):
 def check_uhd_10mb(module_path):
     size = (UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095
     request = size + 4095
-    # V022 shows a class-74 lease at 9 MB, not how many consecutive
-    # 64 KiB blocks remain. Model both sides of the new 153-block threshold.
-    for pool1, blocks74, expected in ((0, 0, 4), (22_183_808, 0, 6),
-                                      (22_183_808, 152, 6), (22_183_808, 153, 7),
-                                      (4 * request, 0, 8)):
+    pcm_bytes = 4 * 48000 * 5 + 208896 + 4095
+    reserve = pcm_bytes + (2 << 20) + 4096
+    # V028: two 10 MB requests fit pool 1, but the second starved PCM.
+    for pool1, blocks74, expected in ((0, 0, 4), (22_183_808, 0, 5),
+                                      (22_183_808, 152, 5), (22_196_104, 153, 6),
+                                      (2 * request + reserve - 1, 153, 6),
+                                      (2 * request + reserve, 153, 7),
+                                      (4 * request + reserve, 0, 8)):
         h = uhd_harness(module_path, pool1)
         if blocks74:
-            h.pool_limits[0] = 15_453_288
+            h.pool_limits[0] = 14_978_120
             h.add_sim_class(74, 0xd3ccb400, 12_582_912, 65_536, mode=1, units=blocks74)
         check(h.call('rv_uhd_allocate_10mb', [64]) == expected, 'wrong 10 MB slot count')
         outputs = sorted(h.read32(h.sym['rv_output'] + i * 4) for i in range(expected))
@@ -326,6 +329,16 @@ def check_uhd_10mb(module_path):
         check(sum(cls == 74 for _, cls in h.class_frees) == used74, 'wrong class-74 release count')
         check(sum(c[0] == 'release' for c in h.pool_calls) == expected - 3 - used74,
               'generic output leak')
+    # Replay the actual audio allocation on the V028 pool budget. Fake
+    # class and slot addresses are never written. Map only the PCM area.
+    h = uhd_harness(module_path, 22_196_104)
+    h.pool_limits[0] = 14_978_120
+    h.add_sim_class(74, 0xd3ccb400, 12_582_912, 65_536, mode=1, units=153)
+    check(h.call('rv_uhd_allocate_10mb', [64]) == 6, 'V028 slot count')
+    h.uc.mem_map(h.pool_alloc_next, (pcm_bytes + 4095) & ~4095)
+    h.call('rv_pcm_start', [])
+    check(h.read32(h.sym['rv_pcm_owner']) != 0, 'V028 PCM allocation failed')
+    check(h.pool_limits[1] >= 2 << 20, 'PCM allocation consumed pool reserve')
     h = Harness(module_path)
     h.generic_available = False
     h.add_sim_class(45, 0xbb97d000, 16588800, 16588800, mode=0, units=1)

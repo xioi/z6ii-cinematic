@@ -121,6 +121,9 @@ static int rv_file;
 static volatile z62_u32 rv_open;
 static volatile z62_u32 rv_stop_requested;
 static z62_u32 rv_stop_cause;
+#if Z62_WITH_MOVIE && Z62_RAW12_VIDEO_SOURCE_TRACE_EXPORT && !Z62_RAW12_VIDEO_WIDE_DMA
+static z62_u32 rv_diag_writer_ms;
+#endif
 static z62_u32 rv_diag_start_entry,rv_diag_alloc_done,rv_diag_open_done,rv_diag_header_done,rv_diag_close_entry;
 static z62_u32 rv_diag_pcm_done,rv_diag_exists_ticks,rv_diag_open_ticks,rv_diag_exists_calls,rv_diag_open_calls;
 static z62_u32 rv_capture_active;
@@ -558,7 +561,7 @@ static int rv_arena_try_class(z62_u32 cls,z62_u32 request,z62_u32 token,
     return 1;
 }
 
-static int rv_arena_new(z62_u32 request)
+static int rv_arena_new(z62_u32 request,z62_u32 pool1_reserve)
 {
     if(rv_arena_count>=RV_ARENAS) return 0;
     rv_arena_order_prepare();
@@ -577,7 +580,7 @@ static int rv_arena_new(z62_u32 request)
         return 1;
     }
     for(z62_u32 pool=0;pool<2u;++pool) {
-        z62_u32 raw=(z62_u32)rv_allocate(23u,request,pool,0);
+        z62_u32 raw=(z62_u32)rv_allocate(23u,request,pool,pool ? pool1_reserve : 0u);
         if(!raw) continue;
         if(rv_class_overlaps(raw,request) || rv_arena_overlaps(raw,request)) {
             RH_CALL(0x1034c23fu,void,void *)((void *)raw);
@@ -612,12 +615,12 @@ static z62_u32 rv_arena_try_carve(z62_u32 align,z62_u32 bytes)
     return 0;
 }
 
-static z62_u32 rv_arena_carve(z62_u32 align,z62_u32 bytes,z62_u32 request)
+static z62_u32 rv_arena_carve(z62_u32 align,z62_u32 bytes,z62_u32 request,z62_u32 pool1_reserve)
 {
     for(z62_u32 attempt=0;attempt<=RV_ARENAS;++attempt) {
         z62_u32 address=rv_arena_try_carve(align,bytes);
         if(address) return address;
-        if(!rv_arena_new(request)) return 0;
+        if(!rv_arena_new(request,pool1_reserve)) return 0;
     }
     return 0;
 }
@@ -640,7 +643,8 @@ static __attribute__((used,noinline)) void rv_large_release(void)
 }
 
 static z62_u32 rv_large_allocate_range(
-    z62_u32 minimum,z62_u32 slots,z62_u32 input_bytes,z62_u32 output_size,z62_u32 output_prefix,z62_u32 output_alignment)
+    z62_u32 minimum,z62_u32 slots,z62_u32 input_bytes,z62_u32 output_size,
+    z62_u32 output_prefix,z62_u32 output_alignment,z62_u32 pool1_reserve)
 {
     rv_large_release();
     for(z62_u32 i=0;i<RV_SLOTS;++i) rv_slot_carved[i]=0;
@@ -651,10 +655,10 @@ static z62_u32 rv_large_allocate_range(
     for(z62_u32 i=0;i<slots;++i) {
         z62_u32 input=0;
         if(input_bytes) {
-            input=rv_arena_carve(64u,input_bytes,request);
+            input=rv_arena_carve(64u,input_bytes,request,pool1_reserve);
             if(!input) goto fail;
         }
-        z62_u32 output_base=rv_arena_carve(output_alignment,output_size,request);
+        z62_u32 output_base=rv_arena_carve(output_alignment,output_size,request,pool1_reserve);
         if(!output_base) {
             if(i>=minimum) return i;
             goto fail;
@@ -680,14 +684,23 @@ fail:
 static __attribute__((used,noinline)) z62_u32 rv_large_allocate_slots(
     z62_u32 slots,z62_u32 input_bytes,z62_u32 output_size,z62_u32 output_prefix,z62_u32 output_alignment)
 {
-    return rv_large_allocate_range(slots,slots,input_bytes,output_size,output_prefix,output_alignment);
+    return rv_large_allocate_range(slots,slots,input_bytes,output_size,output_prefix,output_alignment,0);
 }
 
 #if Z62_RAW12_VIDEO_UHD_10MB
+#if Z62_RAW12_VIDEO_AUDIO
+static inline z62_u32 rv_pcm_pool_budget(void);
+#endif
 static __attribute__((used,noinline)) z62_u32 rv_uhd_allocate_10mb(z62_u32 prefix)
 {
     const z62_u32 size=(RV_UHD_PAYLOAD_BYTES+prefix+RV_PAGE_BYTES-1u)&~(RV_PAGE_BYTES-1u);
-    return rv_large_allocate_range(RV_UHD_MIN_SLOTS,RV_UHD_TARGET_SLOTS,0,size,prefix,RV_PAGE_BYTES);
+    /* PCM is allocated after the video slots. Leave its full budget plus
+     * one page for allocation overhead before leasing another pool 1 slot. */
+    z62_u32 reserve=RV_OPTIONAL_POOL_RESERVE;
+#if Z62_RAW12_VIDEO_AUDIO
+    reserve=rv_pcm_pool_budget()+RV_PAGE_BYTES;
+#endif
+    return rv_large_allocate_range(RV_UHD_MIN_SLOTS,RV_UHD_TARGET_SLOTS,0,size,prefix,RV_PAGE_BYTES,reserve);
 }
 #endif
 #endif
@@ -1843,6 +1856,10 @@ static void rv_source_trace_write(void)
 #if Z62_RAW12_VIDEO_WIDE_DMA
     extra[56]=rv_dma_wide_ok;
     extra[57]=rv_dma_wide_fail;
+#elif Z62_WITH_MOVIE && Z62_RAW12_VIDEO_SOURCE_TRACE_EXPORT
+    /* MLR1 uses the otherwise empty wide-DMA fields. */
+    extra[56]=0x31524c4du;
+    extra[57]=rv_diag_writer_ms;
 #else
     extra[56]=0;
     extra[57]=0;
@@ -2016,6 +2033,9 @@ static void rv_close(void)
 static z62_u32 rv_start(void)
 {
     rv_diag_start_entry=RH_WORD(RV_TICK);
+#if Z62_WITH_MOVIE && Z62_RAW12_VIDEO_SOURCE_TRACE_EXPORT && !Z62_RAW12_VIDEO_WIDE_DMA
+    rv_diag_writer_ms=RH_WORD(ML_WRITER_CONFIG+0x5cu);
+#endif
     rv_diag_alloc_done=rv_diag_open_done=rv_diag_header_done=rv_diag_close_entry=0;
     rv_diag_pcm_done=rv_diag_exists_ticks=rv_diag_open_ticks=rv_diag_exists_calls=rv_diag_open_calls=0;
     rv_stop_cause=0;

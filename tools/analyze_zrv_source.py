@@ -379,10 +379,26 @@ def read_trace(path):
         if hook[0] == 0x31544852:
             trace['hook_task'] = dict(template_core=hook[1], template_priority=hook[2],
                                       applied_core=hook[3], applied_priority=hook[4])
-            trace['dma_wide'] = dict(ok=hook[5], failed=hook[6])
+            if version >= 22 and hook[5] == 0x31524c4d:
+                trace['movie_writer_limit_ms_at_start'] = hook[6]
+            else:
+                trace['dma_wide'] = dict(ok=hook[5], failed=hook[6])
             trace['dma_direct'] = dict(ok=hook[7], failed=hook[8],
                                        last_error=f'0x{hook[9]:04x}' if hook[9] else None)
             trace['raster_ctx'] = dict(pointer=f'0x{hook[10]:08x}', flag=hook[11], mask=hook[12])
+    if version >= 22:
+        # RST v22-v25 have at least 90 words, including extra[64..73].
+        stop, start, alloc, opened, header_done, close, exported, _, _, active = struct.unpack_from(
+            '<10I', data, ROW.size + 64 * 4)
+        causes = {0: 'unspecified', 1: 'movie_inactive', 2: 'write_failed',
+                  3: 'mxic_disabled', 4: 'nef_submit_failed'}
+        trace['stop_cause'] = causes.get(stop, f'unknown_{stop}')
+        trace['movie_active_at_export'] = active
+        if start or close:
+            trace['elapsed_from_start_ms'] = {
+                name: round(((tick - start) & 0xffffffff) * 1000 / hz, 3)
+                for name, tick in (('allocated', alloc), ('opened', opened), ('header_written', header_done),
+                                   ('close_entered', close), ('trace_export', exported))}
     if version >= 8:
         sink_state, sink_bytes = struct.unpack_from('<2I', data, 260)
         if sink_state or sink_bytes:

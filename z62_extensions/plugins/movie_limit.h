@@ -16,6 +16,7 @@
 #define ML_BYTE(a) (*(volatile unsigned char *)(a))
 #define ML_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define ML_STOCK_MS 1799000u
+#define ML_WRITER_CONFIG 0xc1f598c8u
 #define ML_MAX_MS 359999000u
 #define ML_DISPLAY_MAX_MS 59999000u
 #define ML_UI_SLOT Z62_HOOK_MOVIE_UI
@@ -211,7 +212,7 @@ static z62_u32 movie_limit_capacity(z62_u32 config,z62_u32 current)
 
 static void movie_limit_record(z62_u32 events)
 {
-    const z62_u32 config=0xc1f598c8u,parent=0xc1f59078u;
+    const z62_u32 config=ML_WRITER_CONFIG,parent=0xc1f59078u;
     z62_u32 extended=0;
     if ((events&1u) && !ML_BYTE(0xc18117a8u) && !ML_BYTE(config+0x58) &&
         !ML_BYTE(config+0x64) && ML_BYTE(config+0x67)<7 &&

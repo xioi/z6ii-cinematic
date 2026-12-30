@@ -52,6 +52,26 @@ class DirectSourceTraceTest(unittest.TestCase):
                     self.assertEqual(report['review_ordinals'], expected)
                     self.assertEqual(report['matched_valid_frames'], len(expected))
 
+    def test_writer_limit_and_stop_cause(self):
+        for queue in (True, False):
+            data = bytearray(self.trace_bytes(0x330c, True, queue))
+            struct.pack_into('<I', data, 64 + 51 * 4, 0x31544852)
+            struct.pack_into('<10I', data, 64 + 64 * 4, 1, 0xffff0000, 0, 0, 0,
+                             48000000 - 65536, 48000000, 0, 74, 0)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'trace.RST'
+                path.write_bytes(data)
+                legacy, _ = read_trace(path)
+                self.assertNotIn('movie_writer_limit_ms_at_start', legacy)
+                self.assertIn('dma_wide', legacy)
+                self.assertEqual(legacy['stop_cause'], 'movie_inactive')
+                self.assertEqual(legacy['elapsed_from_start_ms']['close_entered'], 1000)
+                struct.pack_into('<2I', data, 64 + 56 * 4, 0x31524c4d, 1799000)
+                path.write_bytes(data)
+                trace, _ = read_trace(path)
+                self.assertEqual(trace['movie_writer_limit_ms_at_start'], 1799000)
+                self.assertNotIn('dma_wide', trace)
+
     def test_review_frame(self):
         for queue in (False, True):
             trace, rows = self.trace(0x330c, True, queue)
