@@ -1561,6 +1561,16 @@ static z62_u32 rv_write_footer(void)
     mxic_diag[289]=rv_mxic_win.last_address;
     mxic_diag[290]=rv_mxic_win.last_event;
     mxic_diag[291]=rv_mxic_win.last_status;
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+    _Static_assert(304u*4u+sizeof(rv_start_writes)<=RV_PAGE_BYTES, "startup writes fit MXD1");
+    mxic_diag[300]=0x31575352u; /* RSW1 */
+    mxic_diag[301]=rv_card_write_calls<RV_START_WRITES ? rv_card_write_calls : RV_START_WRITES;
+    mxic_diag[302]=rv_diag_start_entry;
+    mxic_diag[303]=rv_inactive_tick;
+    for(z62_u32 i=0;i<mxic_diag[301];++i)
+        for(z62_u32 j=0;j<RV_START_WORDS;++j)
+            mxic_diag[304u+i*RV_START_WORDS+j]=rv_start_writes[i][j];
+#endif
 #endif
     raw12_write_trace_context(4u,0xffffffffu,0xffffffffu);
     if(raw12_export_write(rv_file,mxic_diag,sizeof(mxic_diag))) return 1;
@@ -1880,8 +1890,11 @@ static void rv_source_trace_write(void)
     extra[71]=rv_source_trace_next;
     extra[72]=rv_last_frame;
     extra[73]=RH_BYTE(RH_MOVIE_ACTIVE);
+#if Z62_RAW12_VIDEO_QUEUE_TRACE
+    /* A 360-byte header without queue tracing ends at extra[73]. */
     extra[74]=rv_diag_exists_calls;
     extra[75]=rv_diag_open_calls;
+#endif
     z62_u32 trace_result=raw12_export_write(file,rv_source_trace,sizeof(*rv_source_trace));
     if(!trace_result && rv_source_trace_count) {
         z62_u32 start=rv_source_trace_count==RV_SOURCE_TRACE_CAPACITY ? rv_source_trace_next : 0u;
@@ -2039,6 +2052,12 @@ static z62_u32 rv_start(void)
     rv_diag_alloc_done=rv_diag_open_done=rv_diag_header_done=rv_diag_close_entry=0;
     rv_diag_pcm_done=rv_diag_exists_ticks=rv_diag_open_ticks=rv_diag_exists_calls=rv_diag_open_calls=0;
     rv_stop_cause=0;
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+    rv_inactive_tick=0;
+    rv_start_chunk=0;
+    for(z62_u32 i=0;i<RV_START_WRITES;++i)
+        for(z62_u32 j=0;j<RV_START_WORDS;++j) rv_start_writes[i][j]=0;
+#endif
 #if Z62_RAW12_VIDEO_10BIT
     rv_bit_depth=10u;
 #else
@@ -2986,7 +3005,12 @@ static void rv_step(void)
     }
 #else
     if(RH_BYTE(RH_MOVIE_ACTIVE)!=1) {
-        if(__atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) && !rv_stop_cause) rv_stop_cause=1u;
+        if(__atomic_load_n(&rv_open,__ATOMIC_ACQUIRE) && !rv_stop_cause) {
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+            rv_inactive_tick=RH_WORD(RV_TICK);
+#endif
+            rv_stop_cause=1u;
+        }
         rv_start_attempted=0;
 #if Z62_RAW12_VIDEO_SOURCE_TRACE_EXPORT || Z62_RAW12_VIDEO_MXIC_TEST
         if(rv_start_seen && rv_start_result) rv_start_diag_write(rv_start_result);

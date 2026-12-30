@@ -252,6 +252,34 @@ def read_wb(record):
     return gains
 
 
+def read_startup_writes(data, offset):
+    """Decode the optional RSW1 section of a validated MXD1 page."""
+    magic, count, start, inactive = struct.unpack_from('<4I', data, offset + 300 * 4)
+    if magic != 0x31575352:
+        return None
+    if count > 12:
+        raise ValueError('Invalid RSW1 write count')
+
+    def elapsed(tick):
+        return round(((tick - start) & 0xffffffff) / 48000, 3)
+
+    chunks = []
+    for index in range(count):
+        (stage, ordinal, position, size, tick, total, accepted, submit, longest,
+         other_count, other, other_max, caller, request_size, before, after) = struct.unpack_from(
+            '<16I', data, offset + (304 + index * 16) * 4)
+        chunks.append(dict(
+            stage=stage, ordinal=None if ordinal == 0xffffffff else ordinal,
+            offset=position, size=size, begin_ms=elapsed(tick), write_ms=round(total / 48000, 3),
+            accepted_count=accepted, accepted_ms=round(submit / 48000, 3),
+            accepted_max_ms=round(longest / 48000, 3),
+            other_sync_count=other_count, other_sync_ms=round(other / 48000, 3),
+            other_sync_max_ms=round(other_max / 48000, 3),
+            other_max_caller=hex(caller) if caller else None, other_max_bytes=request_size,
+            movie_active_before=before, movie_active_after=after))
+    return dict(movie_inactive_observed_ms=elapsed(inactive) if inactive else None, chunks=chunks)
+
+
 def stream_frames(data, summary, audio=None):
     summary['exposure_index'] = read_exposure_index(data)
     initial = struct.unpack_from('<6I', data, 22 * 4)
@@ -300,6 +328,9 @@ def stream_frames(data, summary, audio=None):
                     'last_bytes': w2[7], 'last_address': hex(w2[8]),
                     'last_event': hex(w2[9]), 'last_status': w2[10],
                 })
+            startup = read_startup_writes(data, offset)
+            if startup is not None:
+                summary['startup_writes'] = startup
             summary['mxic_diagnostic'] = {
                 'version': block[3], 'page_bytes': block[2], 'slots': block[4],
                 'calls': block[5], 'hd_calls': block[6],

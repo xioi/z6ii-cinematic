@@ -29,6 +29,9 @@ static void portrait_popup_export_step(void);
 #ifndef Z62_RAW12_VIDEO_WRITE_CHUNK
 #define Z62_RAW12_VIDEO_WRITE_CHUNK 2097152u
 #endif
+#ifndef Z62_RAW12_VIDEO_STARTUP_PROBE
+#define Z62_RAW12_VIDEO_STARTUP_PROBE 0
+#endif
 #ifndef Z62_RAW12_VIDEO_MXIC_TEST
 #define Z62_RAW12_VIDEO_MXIC_TEST 0
 #endif
@@ -302,6 +305,15 @@ static z62_u32 rv_mxic_anchor;
 static z62_u32 rv_mxic_buf_begin,rv_mxic_buf_end;
 static z62_u32 rv_mxic_restore_control;
 
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+/* Keep the timings local to the writer task. Never time foreign stacks or
+ * async events as part of a synchronous request. All times are 48 MHz ticks. */
+enum { RV_START_WRITES=12, RV_START_WORDS=16 };
+static z62_u32 rv_start_writes[RV_START_WRITES][RV_START_WORDS];
+static z62_u32 *rv_start_chunk;
+static z62_u32 rv_inactive_tick;
+#endif
+
 static z62_u32 rv_mxic_sp(void)
 {
     z62_u32 sp;
@@ -435,6 +447,22 @@ static int rv_mxic_submit_hook(void *protocol,z62_u32 ns,void *packet,void *even
     }
     if(caller!=0x1051676au) {
         ++rv_mxic_win.rej_caller;
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+        if(!foreign && rv_start_chunk) {
+            z62_u32 *row=rv_start_chunk;
+            z62_u32 start=RH_WORD(RH_TICK);
+            int status=RH_CALL(rv_mxic_orig_submit,int,void *,z62_u32,void *,void *)(protocol,ns,packet,event);
+            z62_u32 ticks=RH_WORD(RH_TICK)-start;
+            ++row[9];
+            row[10]+=ticks;
+            if(ticks>row[11]) {
+                row[11]=ticks;
+                row[12]=caller;
+                row[13]=bytes;
+            }
+            return status;
+        }
+#endif
         if(foreign) {
             z62_u32 target=rv_mxic_restore_control;
             if(target && RH_WORD(RVM_CONTROL)==0u) rv_mxic_set(target);
@@ -457,6 +485,14 @@ static int rv_mxic_submit_hook(void *protocol,z62_u32 ns,void *packet,void *even
     z62_u32 elapsed=RH_WORD(RH_TICK)-start;
     rv_mxic_win.last_status=(z62_u32)status;
     if(window) rv_mxic_end(status ? 0u : bytes,elapsed);
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+    if(rv_start_chunk) {
+        z62_u32 *row=rv_start_chunk;
+        ++row[6];
+        row[7]+=elapsed;
+        if(elapsed>row[8]) row[8]=elapsed;
+    }
+#endif
     ++rv_mxic_win.submits;
     return status;
 }
@@ -559,6 +595,18 @@ static z62_u32 raw12_export_write(int file,void *buffer,z62_u32 size)
         for(z62_u32 i=0;i<4u;++i) rv_mxic_write_before[i]=mxic_now[i];
 #endif
 #if Z62_RAW12_VIDEO_MXIC_WINDOW
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+        if(rv_card_write_calls<RV_START_WRITES) {
+            z62_u32 *row=rv_start_writes[rv_card_write_calls];
+            row[0]=rv_write_trace_stage;
+            row[1]=rv_write_trace_ordinal;
+            row[2]=rv_file_offset;
+            row[3]=count;
+            row[4]=write_start;
+            row[14]=RH_BYTE(RH_MOVIE_ACTIVE);
+            rv_start_chunk=row;
+        }
+#endif
         int rv_mxic_coarse=0;
         z62_u32 rv_mxic_t0=0;
         if(rv_mxic_win.probe_done) {
@@ -606,6 +654,13 @@ static z62_u32 raw12_export_write(int file,void *buffer,z62_u32 size)
 #endif
 #if Z62_RAW12_VIDEO
         z62_u32 write_elapsed=RH_WORD(RH_TICK)-write_start;
+#if Z62_RAW12_VIDEO_STARTUP_PROBE
+        if(rv_start_chunk) {
+            rv_start_chunk[5]=write_elapsed;
+            rv_start_chunk[15]=RH_BYTE(RH_MOVIE_ACTIVE);
+            rv_start_chunk=0;
+        }
+#endif
         z62_u32 trace_index=rv_write_trace_next;
         rv_write_trace_offset=rv_file_offset;
         z62_u32 *stage_stats=rv_write_stage_stats[rv_write_trace_stage<=4u ? rv_write_trace_stage : 0u];

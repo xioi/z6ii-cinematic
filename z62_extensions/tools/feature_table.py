@@ -186,6 +186,10 @@ FEATURES: tuple[Feature, ...] = (
     Feature('focal_length', ('--focal-length',), 'focal_length', group='focus', experimental=True, requires_inactive=('no_module_config', 'raw_menu_test', 'menu_page_diag', 'focus_probe'), implies=('portrait', 'portrait_live_invalidate_probe_hook'), defines=('Z62_FOCAL_LENGTH',)),
     Feature('raw12_video', ('--raw12-video',), 'raw12_video', group='raw12', conflicts=('nef_dump', 'write_bench', 'write_latency_bench', 'write_zrv_bench', 'menu_page_diag', 'menu_snapshot_diag'), defines=('Z62_RAW12_VIDEO', 'Z62_RAW12_VIDEO_ZRV13', 'Z62_RAW12_VIDEO_AUDIO', 'Z62_RAW12_VIDEO_PREVIEW_RING', 'Z62_RAW12_VIDEO_LARGE_SLOTS', 'Z62_RAW12_VIDEO_HASH_ACCEPT')),
     Feature('raw12_video_write_chunk', ('--raw12-video-write-chunk',), 'raw12_video_write_chunk', kind='option', group='raw12', requires=('raw12_video',), default=2097152),
+    Feature('raw12_video_startup_probe', ('--raw12-video-startup-probe',), 'raw12_video_startup_probe',
+            kind='diagnostic', group='raw12', experimental=True,
+            requires=('raw12_video_mxic_test', 'raw12_video_mxic_window', 'raw12_video_source_trace', 'raw12_video_direct_write'),
+            defines=('Z62_RAW12_VIDEO_STARTUP_PROBE',)),
     Feature('raw12_video_mxic_test', ('--raw12-video-mxic-test',), 'raw12_video_mxic_test', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_MXIC_TEST',)),
     Feature('raw12_video_hplus_table', ('--raw12-video-hplus-table',), 'raw12_video_hplus_table', kind='diagnostic', group='raw12', requires=('raw12_video', 'raw12_video_mxic_test'), defines=('Z62_RAW12_VIDEO_HPLUS_TABLE',)),
     Feature('raw12_video_source_trace', ('--raw12-video-source-trace',), 'raw12_video_source_trace', kind='diagnostic', group='raw12', requires=('raw12_video',), defines=('Z62_RAW12_VIDEO_SOURCE_TRACE_EXPORT',)),
@@ -248,6 +252,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
         'raw12_video_direct_write', 'raw12_video_advance2', 'raw12_video_direct_source',
         'raw12_video_uhd_10mb',
         'opengate', 'opengate_mov', 'raw12_video_mxic_window', 'raw12_video_mxic_test',
+        'raw12_video_startup_probe',
     ),
     'release': (
         'portrait', 'movie', 'video_rotation', 'battery_percent', 'waveform', 'grid',

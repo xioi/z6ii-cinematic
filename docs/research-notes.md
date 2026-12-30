@@ -2815,3 +2815,18 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 两个 class 45、各一个 class 15 和 74、通用池 0 一个、池 1 两个，共七槽。池 1 首次申请前可用 22,196,104 B，第二次前可用 12,189,568 B，最大连续块 12,177,272 B。第二次再申请 10,006,527 B 后估计剩约 2,183,032 B，低于 PCM 申请 1,172,991 B 加 2 MiB 余量的 3,270,143 B 门槛。RST 显示 PCM 无缓冲、零采样，ZRV 也无音频。归档的 9 MB 版 V020–V022 均分到七槽及音频缓冲。
 - 修改 10 MB 直连路径，启用音频时每次从池 1 申请槽之前检查上述预算和一页开销，合计预留 3,274,239 B。保留动态 2–8 槽，未修改时长计算。减少一槽也会减少约 33 ms 的缓冲时间，不能消除首写长延迟。启用 movie 与 RST 导出且未启用 wide DMA 时，沿用上一节 writer 配置地址，在 `rv_start` 只读采样 `0xc1f598c8+0x5c`。原空置的 `extra[56..57]` 存放 `MLR1` 和毫秒数。记录长度不变，解析器同时解读原有 `extra[64..73]` 的停录和时间字段。开录快照无法反映后续时长变更。
 - `python3 z62_extensions/tools/build.py --profile release --output artifacts/v028-pcm/release/Z62APP.BIN --force` 输出 96,060 B，SHA-256 `53fb0a62e6cddd3ae98083a67d78b05bbfc324b9ecafbea9c408775fe88f3275`。Unicorn 2.1.4，`python3 tools/test_class_pool_unicorn.py artifacts/v028-pcm/release/Z62APP.BIN`。用该脚本的 `uhd_harness` 模拟池 0/1 可用 14,978,120 / 22,196,104 B，class 74 连续 153 块，前缀 64 B。旧模块七槽后剩 2,183,050 B，新模块六槽后剩 12,189,577 B，执行 PCM 分配成功。模拟忽略堆开销、碎片和并发分配。八个配置构建、43 项单测、六个配置的内存模拟及三个配置的 `tools/test_movie_duration_unicorn.py` 通过。链接器仍有 RWX 警告。真机待同设置复测首写耗时、空槽、音频、原厂时限和停录状态。
+
+### V029–V031 首段早停对照与首写计时（Z6II C 1.70）
+
+- 卡上 `Z62APP.BIN` 与上一节修正版 `0db82a0` 一致。Python 3.13.5 逐一运行 `python3 tools/analyze_zrv_source.py /Volumes/Untitled/Z62V029.ZRV /Volumes/Untitled/Z62V029.RST`，同样检查 V030 和 V031。仅将 RST 留存于本地 `artifacts/v029-startup/`。以下为 `shasum -a 256` 输入指纹。
+
+| 编号 | RST | ZRV |
+| --- | --- | --- |
+| V029 | `0a39019f338cbdb1e5f9da549ce18c7ccfb2db63e1a2dd7ce1bcd1357da8bdb5` | `82b7125d579096fe8b3939771a563adbccf3be5a5e9a10b715b5793173718d31` |
+| V030 | `7b082b577b1b09a1d81bb8b8fbb9dfa76760c88f55a1990abe880a301e4d695e` | `aee3c8090aa2ad8cc29788f7eb2a56bdedd4e55e5208ed755fe44bf000f27df9` |
+| V031 | `184f8bb8eafeae24faccf9e001c0d41deca07d9abd26f45fd2433d0a403a1ea6` | `9d47652caa429e0f3661bcabc88557d62af9f0ba6afc00dbeb61cfa906b5ac15` |
+
+- 三段均为 A 卷 4K 30000/1001，MOV sink 启用，6 × 10 MB，PCM 分配成功，原厂时限 1537 / 1537 / 1525 秒，首帧写入 397.205 / 40.415 / 30.383 ms。三段均以原厂录像状态退出收尾。用户反馈仅第一段异常。V029 只有 10/17 个载荷，音频仅 4,992 个样本帧。V030 与 V031 各 355/355、352/352，分别有 557,544、557,496 个音频样本帧，段内载荷哈希均无重复，但分别有 6 和 4 个源变化标记，未判断视觉完整性。
+- V029 在 RAW 启动后 33.816 ms 写完文件头。首帧 NEF 回调约 38 ms，写卡调用累计 396.663 ms，第 2–6 帧编码回调耗时 378–387 ms，第 7–13 帧均观察到 1 槽正在写、5 槽在编码。MXD1 中 V028/V029 各有一次 handoff，V030/V031 为零，四次均无 fault。V029 仅 49 次文件写入已有 257 次 caller 过滤，后两段分别为 1437/1558、1424/1543。过滤是调用路径分类，不表示写入失败。当前统计无法区分同栈其他提交与其他任务，不能将延迟归到某一条 NVMe 命令、存储卡或 MXIC。音频修正不能排除首段早停，时限快照不支持设置过短的推测。
+- 新增诊断开关 `--raw12-video-startup-probe`，默认仅 nightly 开启。已有 MXD1 页内 `[300..303]` 存 RSW1、数量、启动 tick 和首次观察到原厂录像退出的 tick，`[304..495]` 存前 12 次分块写入，每次 16 个 32 位字。复用现有 submit hook 的 caller、event 和栈过滤，同步调用分为原数据路径与其他 caller 两组，原函数调用次数和返回值保持不变。时间为 48 MHz 计数器，长于约 89.5 秒时相对时间按回绕周期取模。仅以调用前后采样，不证明硬件执行时间或主动退出原因。静态检查另发现无队列跟踪的 360 B RST 头只能容纳 extra[0..73]，已限制额外两字只在 368 B 头写入。此次四份 RST 均是 368 B 头。
+- `python3 z62_extensions/tools/build.py --profile release --raw12-video-startup-probe --output artifacts/v029-startup/probe/Z62APP.BIN --force` 输出 96,572 B，SHA-256 `20ccd7a2a95ad9317030abe1578f03e203ef97a8de185a6198d984191cb62c03`，默认 release 二进制与 V029 一致。Unicorn 2.1.4 运行 `python3 tools/test_startup_writes_unicorn.py artifacts/v029-startup/probe/Z62APP.BIN`，直接执行模块写入与 submit 包装，文件和底层设备为测试替身，覆盖 13 次写入、26 次同步提交、计时回绕和采样上限。9 个构建、44 个单测、7 组内存模拟、4 组时限模拟和两组首写模拟通过，仍有 RWX 链接警告。真机待测。

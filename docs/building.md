@@ -76,7 +76,7 @@ llvm-nm --version
 | `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2/4K 预览源直连、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
 | `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 4K 预览源直连和回调采样变化记录，默认不含 `opengate`、`opengate_mov`、`focal_length` 和 `menu_locale` |
 
-两种 profile 的 3840×2160 RAW 都使用 10 MB 动态输出槽，保留实际分配的 2–8 槽。撕裂探针和内存池探针默认关闭。真机测试范围见 [RAW 视频](raw-video.md)。
+两种 profile 的 3840×2160 RAW 都使用 10 MB 动态输出槽，保留实际分配的 2–8 槽。首写计时探针仅在 nightly 默认开启。撕裂探针和内存池探针默认关闭。真机测试范围见 [RAW 视频](raw-video.md)。
 
 构建 profile：
 
@@ -125,6 +125,7 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-hook-priority N` | 覆盖采集 worker 任务优先级（0 保持模板值；当前 C1.70 模板 0x10005/AUTOOP 为 12） | 数值越小优先级越高；需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-priority N` | 覆盖 card writer 任务优先级（0 保持模板值） | 需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-core {1,2}` | card writer 任务核心（默认 1；已验证构建用 2） | 需 `--raw12-video` 或 `--write-zrv-bench` |
+| `--raw12-video-startup-probe` | 首 12 次分块写入及同栈同步提交计时，复用 ZRV 的 MXD1 页，真机待测 | 依赖 `--raw12-video-mxic-test`、`--raw12-video-mxic-window`、`--raw12-video-source-trace` 和 `--raw12-video-direct-write` |
 | `--raw12-video-mxic-test` | 只读记录 RAW 写卡时 MXIC 寄存器状态 | 只与 `--raw12-video` 一起使用，不修改 MXIC |
 | `--raw12-video-hplus-table` | 只读快照候选 H+ 模式表及其配置块 | 需要 `--raw12-video` 和 `--raw12-video-mxic-test` |
 | `--nef-dump` | 正常拍摄 NEF 后导出原厂预设、码表、LUT、完成状态、寄存器及完整封装上下文候选 | 只读诊断，不启动自定义压缩；等待上限 600 秒；上下文扫描尚待真机验收 |

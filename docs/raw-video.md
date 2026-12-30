@@ -11,9 +11,11 @@ RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文
 - **4K RAW（3840×2160，12-bit）。** 本分支的 `nightly` 和 `release` 默认启用预览源直连，采用每槽 10 MB 的动态输出配置。以下真机结果来自移植前的 ZRV v14 开发版。四槽短测中，23.976 fps 的 V018 有效帧为 165/165，29.97 fps 的 V019 为 580/619。V022 的 9 MB 诊断版实测分到七槽，193/193 个位置都有载荷。10 MB 版默认关闭九区探针。移植后的 V028（ZRV v13）分到七槽，但音频缓冲未分配，首帧写入耗时 396 ms，随后丢帧并提前停录。最新整合构建、长录和 4K 混录 MOV 仍待真机验证。
 - 早期 1080p24 / 1080p30 可使用 SD 卡录制的记录仍保留，但不等同于当前 1080p60 CFexpress 验证结论。
 
+**首段早停排查。** `nightly` 或显式加 `--raw12-video-startup-probe` 的诊断构建在 ZRV 的 MXD1 页记录前 12 次分块写入。请配对保留同名 ZRV 和 RST。用 `python3 tools/analyze_zrv_source.py Z62Vxxx.ZRV Z62Vxxx.RST` 查看 `stream.startup_writes`。原厂状态退出时间是模块首次观察到的时间。探针尚未真机验证。
+
 **4K 短录步骤。** 在视频菜单选择 2160p 24p 或 30p，在模块菜单选择 `RAW video = 12-bit`、`ZRV card = A (CFB)` 和 `Suppress MOV = On`。短录后检查 ZRV 和 RST。若报 `0x3002`，检查启动分配记录。
 
-**4K 直连容量与风险。** `--raw12-video-direct-source --raw12-video-uhd-10mb` 将 3840×2160 的 NEF 输出净载荷限制设为每槽 10,000,000 字节，按实际分配保留 2–8 个槽。少于两槽时释放并停止启动。启用音频时，从通用池 1 追加视频槽前会为 PCM 和分配开销预留 3,274,239 字节。按 V028 的内存条件模拟可分配六槽和音频缓冲，实际槽数与早停原因仍需真机复测。回调报告零长度或超限时丢弃该帧，启用跟踪时记录 `0x330b`。硬件写入边界尚未验证，回调无法防止越界。短测结果不能保证高噪声或高细节场景下的写入安全。
+**4K 直连容量与风险。** `--raw12-video-direct-source --raw12-video-uhd-10mb` 将 3840×2160 的 NEF 输出净载荷限制设为每槽 10,000,000 字节，按实际分配保留 2–8 个槽。少于两槽时释放并停止启动。启用音频时，从通用池 1 追加视频槽前会为 PCM 和分配开销预留 3,274,239 字节。V029–V031 真机均取得六槽和音频缓冲。第一段首帧写入 397 ms，录制提前退出。连续再录两段均正常。早停原因待查。回调报告零长度或超限时丢弃该帧，启用跟踪时记录 `0x330b`。硬件写入边界尚未验证，回调无法防止越界。短测结果不能保证高噪声或高细节场景下的写入安全。
 
 ## 1080p60 录制步骤
 
@@ -151,9 +153,11 @@ RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v
 - **4K RAW (3840×2160, 12-bit).** The `nightly` and `release` profiles on this branch use direct preview input and dynamic 10 MB outputs. These camera results come from the earlier ZRV v14 development builds. Four-slot clips yielded 165/165 valid frames at 23.976 fps (V018) and 580/619 at 29.97 fps (V019). V022 allocated seven 9 MB slots and recorded 193/193 payloads. The 10 MB builds disable the nine-region probe by default. After the port, V028 (ZRV v13) obtained seven slots but no audio buffer. The first write took 396 ms, followed by dropped frames and an early stop. The integrated build, long recordings and simultaneous 4K MOV recording still need camera testing.
 - Earlier results showing 1080p24 / 1080p30 on SD cards remain recorded, but they do not represent the current 1080p60 CFexpress result.
 
+**Early stop on the first clip.** The `nightly` profile and builds with `--raw12-video-startup-probe` log the first 12 write calls in the MXD1 page of the ZRV. Keep both the ZRV and the matching RST. Run `python3 tools/analyze_zrv_source.py Z62Vxxx.ZRV Z62Vxxx.RST` and inspect `stream.startup_writes`. The reported stop time is when the module first observed the inactive movie state. The probe still needs camera testing.
+
 **Short 4K recording.** Select 2160p at 24p or 30p. Set `RAW video = 12-bit`, `ZRV card = A (CFB)` and `Suppress MOV = On`. Check the ZRV and RST after recording. For `0x3002`, inspect the startup allocation log.
 
-**4K direct-source capacity and risk.** `--raw12-video-direct-source --raw12-video-uhd-10mb` sets the requested NEF payload limit to 10,000,000 bytes per 3840×2160 output. The allocator keeps two to eight slots and releases them if fewer than two are available. With audio enabled, each additional video allocation from generic pool 1 must leave 3,274,239 bytes for PCM, headroom and allocation overhead. Simulating V028 yielded six slots and an audio buffer. The actual slot count and the cause of the early stop still need camera testing. Zero or oversized callback lengths cause the frame to be dropped with trace result `0x330b` when tracing is enabled. Hardware enforcement is unverified, and the callback cannot prevent an out-of-bounds write. Short tests cannot establish safe writes in high-noise or highly detailed scenes.
+**4K direct-source capacity and risk.** `--raw12-video-direct-source --raw12-video-uhd-10mb` sets the requested NEF payload limit to 10,000,000 bytes per 3840×2160 output. The allocator keeps two to eight slots and releases them if fewer than two are available. With audio enabled, each additional video allocation from generic pool 1 must leave 3,274,239 bytes for PCM, headroom and allocation overhead. V029–V031 all obtained six slots and an audio buffer on camera. The first clip stopped early after a 397 ms first write. The following two clips recorded normally. The cause of the early stop is still under investigation. Zero or oversized callback lengths cause the frame to be dropped with trace result `0x330b` when tracing is enabled. Hardware enforcement is unverified, and the callback cannot prevent an out-of-bounds write. Short tests cannot establish safe writes in high-noise or highly detailed scenes.
 
 ## 1080p60 recording steps
 
