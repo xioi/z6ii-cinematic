@@ -2926,3 +2926,10 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 从 RST v24 的 `ROW.size + 65*4` 读取启动 tick，逐行解包 `PIPELINE_OFFSET` 的 write_begin、write_end，按 48 MHz 换算并对齐 MXD1 的失活时间。模块在 3170.659 ms 观察到原厂录像失活，第 69 个位置正在写，随后还写了 73、77、80、83、86、90。末帧写完为 3911.969 ms，进入 rv_close 为 3911.978 ms。间隔 741.319 ms 仅计至开始关闭，未包含文件尾和内存释放。没有屏幕恢复时间戳。
 - V021、V022、V023 在失活后各完成一帧，分别在 59.852、49.040、71.300 ms 后进入关闭。V023 和 V024 在失活前各写完 26 帧。按实际载荷总量除以首次开始写至末帧写完的时间，两者约 61.95 和 62.60 MB/s，包含排队及其他写入间隔，不能作为独立卡速。V024 平均载荷按满帧估算需要约 213 MB/s。七槽主要容纳了更多待写帧，无法满足本次 30p 的持续写入需求。
 - 本次同时使用七槽、三种 class 的四个分配块及通用池且有明显收尾积压，未出现粉噪。旧 10 MB 粉屏当次没有生成可配对的运行日志，无法确认其槽数、内存地址或退出时序。不能仅凭一次正常短测确认 9 MB 消除了粉噪，或认定单一内存池、槽数或积压必然触发。保持默认构建不变。
+
+### 4K RAW 默认启用 9 MB 动态输出并移除待机预写（Z6II C 1.70）
+
+- 按用户决定，将 `raw12_video_uhd_9mb` 纳入 release 与 nightly，净载荷上限 9,000,000 B，保留 2–8 槽动态分配、PCM 余量、实际卷选择和 SD 文件服务隔离。10 MB 仅供手动对照，与 9 MB 互斥。移除固件待机预写、文件回读删除及其构建开关。主机解析工具仍可读旧 RCW1/RCD1。没有删除卡上已有文件。
+- `python3 z62_extensions/tools/build.py --profile release --output artifacts/uhd-9mb-release/release/Z62APP.BIN --force` 生成 95,996 B，SHA-256 `84f4484df1823acbd9d98adf37da9aceb7f594d1d3218ff07713aabe43131aca`。加 `--raw12-video-startup-probe` 后产物与实录 V035、SD V024 的 9 MB 无预写版逐字节一致，SHA-256 `7c7878392698def61f1c866fa57d2001e77f0b94c45e37fbe7c86534f50c250d`。
+- 仓库发布包保持上版已有的 OpenGate 组合。`python3 z62_extensions/tools/build.py --profile release --opengate --opengate-mov --output release/Z62APP.BIN --force` 生成 122,168 B，SHA-256 `98296a163f6f9918ce3323c46d6354d518a2e87dcd677c5a53e385604697f142`。清单为 `release/Z62APP.BIN.json`。关闭首写计时，标准 release profile 本身未增加 OpenGate。
+- Python 3.13.5、Unicorn 2.1.4，生成头检查、Python 编译、48 项单测、14 个构建组合通过。另对发布包运行 `tools/test_class_pool_unicorn.py`、`tools/test_movie_duration_unicorn.py`、`tools/test_startup_writes_unicorn.py`，检查分配、音频余量、时长、CFexpress 窗口与 SD 隔离。真机证据限于带计时版的两次短测。发布包本身、连续冷启动、硬件超限停写和长录仍待测。V024 的 SD 写入吞吐不足以支持 4K 30p 满帧。

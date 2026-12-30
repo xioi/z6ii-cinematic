@@ -76,7 +76,7 @@ llvm-nm --version
 | `nightly` | 每日/实验性构建，可加入尚未真机验证的功能 | `portrait`、`movie`、`video_rotation`、`battery_percent`、`focal_length`、`waveform`、`grid`、`raw12_video` 及 RAW 诊断/直接写/advance2/4K 预览源直连、`opengate`/`opengate_mov`（OpenGate 目前仅 nightly）、`raw12_video_mxic_window`/`raw12_video_mxic_test`；RAW 任务优先级/core 默认值由 `PROFILE_OPTIONS` 提供 |
 | `release` | 正式发布构建，只包含已验证、准备发布的功能 | 包含 4K 预览源直连和回调采样变化记录，默认不含 `opengate`、`opengate_mov`、`focal_length` 和 `menu_locale` |
 
-两种 profile 的 3840×2160 RAW 都使用 10 MB 动态输出槽，保留实际分配的 2–8 槽。首写计时探针仅在 nightly 默认开启。撕裂探针和内存池探针默认关闭。真机测试范围见 [RAW 视频](raw-video.md)。
+两种 profile 的 3840×2160 RAW 都默认使用 9 MB 动态输出槽，保留实际分配的 2–8 槽。已移除待机预写。首写计时仅在 nightly 默认开启。真机测试范围见 [RAW 视频](raw-video.md)。
 
 构建 profile：
 
@@ -119,16 +119,15 @@ profile 可以与显式功能开关同时给出，最终启用功能是 profile 
 | `--raw12-video-advance2` | 测试用：复制期间 preview frontend 最多前进 2 格时，若裁剪区源采样未变且几何校验通过则放行 | 只与 `--raw12-video` 一起使用；4 槽环在第 3 次前进才复用源槽；尚未真机验证 |
 | `--raw12-video-tear-probe` | 实验性 3840×2160 直连撕裂探针，增加九区采样，不改变放行条件 | 依赖 `--raw12-video-direct-source`、`--raw12-video-source-trace`，与写卡基准 `--raw12-video-write-bench` 互斥，不保证画面完整 |
 | `--raw12-video-uhd-class45-probe` | 4K 两槽各用一个 Class 45 块，不回退其他池 | 自动开启 `--raw12-video-uhd-two-slot-probe`，替换其通用池分配策略。默认关闭，真机待测 |
-| `--raw12-video-uhd-two-slot-probe` | 手动诊断构建，4K 直连仅使用两个通用池输出槽，实际写 B 卷时增加采帧前的 RVS 快照 | 依赖 `--raw12-video-uhd-10mb` 和 `--raw12-video-source-trace`，与内存池探针和写速基准互斥。默认关闭 |
-| `--raw12-video-uhd-9mb-probe` | 手动对照版。将 4K 直连动态槽的净载荷覆盖为每槽 9,000,000 B，保留音频预留及首写计时，V035 七槽短测通过 | 依赖 `--raw12-video-uhd-10mb` 的动态分配路径和 `--raw12-video-startup-probe`，与 CFB 预写、双槽、池探针、写速基准和待机录制测试互斥 |
-| `--raw12-video-uhd-10mb` | nightly 和 release 默认启用。3840×2160 直连每槽 10,000,000 B 净载荷，按实际分配保留 2–8 槽。启用音频时，通用池 1 为 PCM 及余量预留 3,274,239 B | 依赖 `--raw12-video-direct-source`、class pool 和 large slots。硬件写入上限未验证，存在越界风险 |
+| `--raw12-video-uhd-two-slot-probe` | 手动诊断构建，4K 直连仅使用两个通用池输出槽，实际写 B 卷时增加采帧前的 RVS 快照 | 依赖 `--raw12-video-source-trace` 及 9 MB 或 10 MB 动态槽配置，与内存池探针和写速基准互斥。默认关闭 |
+| `--raw12-video-uhd-9mb` | release 和 nightly 默认启用。4K 直连每槽 9,000,000 B，动态分配 2–8 槽。启用音频时池 1 预留 3,274,239 B | 依赖 `--raw12-video-direct-source`、class pool 和 large slots。硬件超限停写尚未验证 |
+| `--raw12-video-uhd-10mb` | 仅用于手动构建的 10,000,000 B 对照配置 | 依赖同上，与 9 MB 互斥，不与默认启用 9 MB 的 profile 同用 |
 | `--raw12-video-direct-source` | UHD 直连：NEF 读取原厂预览源槽，只分配输出槽，省掉整帧 DMA 私有复制；回调时源哈希变化只记 0x330C，未知回调码或无效长度仍丢帧 | 需要 preview-ring；与 `--raw12-video-10bit`、`--raw12-video-no-preview-ring` 互斥；本次 profile 整合构建待真机复测 |
 | `--raw12-video-pool-probe` | 诊断：3840×2160 录像激活后写 P4K v3 `P4Kxxx.BIN`，记录通用池与全部 83 个 class pool 的容量/可用块，并对候选 class 做一次立即归还的试租；不启动 ZRV 采集 | 只与 `--raw12-video` 一起使用；用 `tools/analyze_p4k_probe.py` 解析 |
 | `--raw12-hook-core {1,2}` | 采集 worker 任务核心（默认 1） | 需要 `--raw12-video` 或 `--write-zrv-bench`；默认与 card writer（core 2）分离 |
 | `--raw12-hook-priority N` | 覆盖采集 worker 任务优先级（0 保持模板值；当前 C1.70 模板 0x10005/AUTOOP 为 12） | 数值越小优先级越高；需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-priority N` | 覆盖 card writer 任务优先级（0 保持模板值） | 需 `--raw12-video` 或 `--write-zrv-bench` |
 | `--raw12-card-core {1,2}` | card writer 任务核心（默认 1；已验证构建用 2） | 需 `--raw12-video` 或 `--write-zrv-bench` |
-| `--raw12-video-cfb-warmup-probe` | A 卡待机预写 4096 B + 2 MiB，回读确认后尝试删除本次文件。默认关闭，V034 预写通过，自动清理待测 | 依赖 `--raw12-video-startup-probe` 和 `--raw12-video-uhd-10mb`，与双槽、内存池探针、写速基准和待机录制测试互斥 |
 | `--raw12-video-startup-probe` | 首 12 次分块写入及同栈同步提交计时，复用 ZRV 的 MXD1 页，已读出 V032 和 V033 | 依赖 `--raw12-video-mxic-test`、`--raw12-video-mxic-window`、`--raw12-video-source-trace` 和 `--raw12-video-direct-write` |
 | `--raw12-video-mxic-test` | 只读记录 RAW 写卡时 MXIC 寄存器状态 | 只与 `--raw12-video` 一起使用，不修改 MXIC |
 | `--raw12-video-hplus-table` | 只读快照候选 H+ 模式表及其配置块 | 需要 `--raw12-video` 和 `--raw12-video-mxic-test` |
@@ -257,15 +256,15 @@ python3 tools/analyze_write_bench.py L12S006.BIN --calls   # 额外列出每次�
 ### 默认发布组合
 
 ```sh
-python z62_extensions/tools/build.py --portrait --portrait-live-invalidate-probe-hook \
-  --movie --video-rotation --raw12-video --waveform --output release/Z62APP.BIN --force
+python3 z62_extensions/tools/build.py --profile release --opengate --opengate-mov \
+  --output release/Z62APP.BIN --force
 ```
 
 默认生成：
 
 ```text
-artifacts/Z62APP.BIN       # 复制到相机 SD 卡的唯一模块
-artifacts/Z62APP.BIN.json  # 配置、编译定义、符号、重定位和 SHA-256 清单
+release/Z62APP.BIN       # 复制到存储卡根目录的模块
+release/Z62APP.BIN.json  # 配置、编译定义、符号、重定位和 SHA-256 清单
 ```
 
 终端会输出简要 JSON，确认所选配置、尺寸和哈希。完整报告保存在 `.json` 清单中；其中 `camera_verified` 始终为 `false`，真机测试需要另行记录。
@@ -413,7 +412,7 @@ shasum -a 256 \
   artifacts/Z62APP.BIN
 ```
 
-README 列出了固定加载器的校验值。当前全功能模块使用 `--portrait --portrait-live-invalidate-probe-hook --movie --video-rotation --waveform --raw12-video --opengate --opengate-mov`（RAW/OpenGate 性能相关参数见对应版本 artifacts README），包括 LCD 竖屏刷新、录像时长扩展、视频方向、照片/视频 LCD 波形图和画幅辅助线、ZRV v13 RAW 视频与 OpenGate RAW/MOV。RAW 视频使用 12bit；10bit 菜单与选项已移除。输出为 `release/Z62APP.BIN`；manifest 中的 `module_sha256` 是本地构建产物哈希。README 不固定记录模块 SHA，正式发布哈希由对应 GitHub Release 页面公布。EVF 和其他研究功能不属于该发布配置。不同源码或工具链生成的模块哈希可能不同，发布时应对实际附件重新计算 SHA-256。
+仓库内的 `release/Z62APP.BIN` 使用 `--profile release --opengate --opengate-mov`，保留既有的 OpenGate RAW/MOV 功能。标准 release profile 单独构建时不含这两个附加选项。两种组合均默认启用 4K 直连 9 MB 动态槽，不执行待机预写。模块哈希见同目录清单的 `module_sha256`。工具链差异可能改变哈希，请对实际附件重新计算 SHA-256。
 
 至少确认：
 

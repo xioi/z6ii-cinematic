@@ -109,30 +109,17 @@ class FeatureTableTests(unittest.TestCase):
         self.assertTrue(feature_table.validate_configuration(
             features(grid=True, grid_direct_test=True, grid_direct_off=True, grid_probe=True)))
 
-    def test_cfb_warmup_is_opt_in(self):
-        flag = 'raw12_video_cfb_warmup_probe'
-        for name in ('nightly', 'release'):
-            self.assertNotIn(flag, feature_table.resolve_features({'profile': name}))
-        values = dict(profile='release', raw12_video_large_slots=True, raw12_video_class_pool=True)
-        values[flag] = True
-        self.assertTrue(feature_table.validate_configuration(values))
-        values['raw12_video_startup_probe'] = True
-        self.assertFalse(feature_table.validate_configuration(values))
-        for conflict in ('uhd_two_slot_probe', 'uhd_class45_probe', 'pool_probe', 'write_bench', 'standby_test'):
-            self.assertTrue(feature_table.validate_configuration({**values, 'raw12_video_' + conflict: True}))
+    def test_uhd_slot_sizes_are_exclusive(self):
+        values = dict(raw12_video=True, raw12_video_direct_source=True,
+                      raw12_video_large_slots=True, raw12_video_class_pool=True)
+        for flag in ('raw12_video_uhd_9mb', 'raw12_video_uhd_10mb'):
+            self.assertFalse(feature_table.validate_configuration({**values, flag: True}))
+        self.assertTrue(feature_table.validate_configuration(
+            dict(values, raw12_video_uhd_9mb=True, raw12_video_uhd_10mb=True)))
 
-    def test_uhd_9mb_probe_is_cold_and_opt_in(self):
-        flag = 'raw12_video_uhd_9mb_probe'
-        for profile in ('nightly', 'release'):
-            self.assertNotIn(flag, feature_table.resolve_features({'profile': profile}))
-        values = dict(profile='release', raw12_video_large_slots=True, raw12_video_class_pool=True)
-        values[flag] = True
-        self.assertTrue(feature_table.validate_configuration(values))
-        values['raw12_video_startup_probe'] = True
-        self.assertFalse(feature_table.validate_configuration(values))
-        for conflict in ('cfb_warmup_probe', 'uhd_two_slot_probe', 'uhd_class45_probe',
-                         'pool_probe', 'write_bench', 'standby_test'):
-            self.assertTrue(feature_table.validate_configuration({**values, 'raw12_video_' + conflict: True}))
+    def test_standby_file_probe_is_removed(self):
+        self.assertNotIn('--raw12-video-cfb-warmup-probe', feature_table.FEATURE_BY_FLAG)
+        self.assertNotIn('--raw12-video-uhd-9mb-probe', feature_table.FEATURE_BY_FLAG)
 
     def test_uhd_two_slot_probe_is_opt_in(self):
         flag = 'raw12_video_uhd_two_slot_probe'
@@ -165,13 +152,15 @@ class FeatureTableTests(unittest.TestCase):
             self.assertTrue(active <= set(feature_table.FEATURE_BY_KEY))
             self.assertIn('raw12_video', active)
             self.assertIn('raw12_video_direct_source', active)
-            self.assertIn('raw12_video_uhd_10mb', active)
+            self.assertIn('raw12_video_uhd_9mb', active)
+            self.assertNotIn('raw12_video_uhd_10mb', active)
             self.assertNotIn('raw12_video_tear_probe', active)
             self.assertNotIn('raw12_video_pool_probe', active)
             self.assertIn('portrait', active)
             self.assertIn('waveform', active)
         self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_direct_source'].experimental)
-        self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_uhd_10mb'].experimental)
+        self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_uhd_9mb'].experimental)
+        self.assertTrue(feature_table.FEATURE_BY_KEY['raw12_video_uhd_10mb'].experimental)
         for profile in ('nightly', 'release'):
             cfg = dict(profile=profile, raw12_video_large_slots=True, raw12_video_class_pool=True)
             self.assertFalse(feature_table.validate_configuration(cfg))
@@ -251,6 +240,7 @@ class FeatureTableTests(unittest.TestCase):
             dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_source_trace=True),
             dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_source_trace=True,
                  raw12_video_direct_source=True, raw12_video_write_bench=True),
+            dict(raw12_video=True, raw12_video_uhd_9mb=True),
             dict(raw12_video=True, raw12_video_uhd_10mb=True),
             dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True,
                  raw12_video_large_slots=False),

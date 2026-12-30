@@ -19,7 +19,6 @@ CLASS_TABLE_BASE = 0xc1d6b6ac
 CLASS_STRIDE = 0x2f70
 CLASS_TABLE_SIZE = 0x130000
 CLASS_COUNT = 83
-UHD_PAYLOAD_BYTES = 10_000_000
 HEAP_BASE = 0xc3000000
 HEAP_SIZE = 0x01000000
 STACK_TOP = HEAP_BASE + HEAP_SIZE - 0x1000
@@ -58,12 +57,11 @@ class Harness:
         # Older 10 MB binaries used the payload size in the allocator's name.
         if 'rv_uhd_allocate_10mb' in symbols:
             symbols.setdefault('rv_uhd_allocate_dynamic', symbols['rv_uhd_allocate_10mb'])
-        self.payload_bytes = UHD_PAYLOAD_BYTES
-        if config.get('raw12_video_uhd_9mb_probe'):
-            self.payload_bytes = 9_000_000
-            check('rv_uhd_allocate_dynamic' in symbols and 'rv_start_writes' in symbols,
-                  '9 MB probe missing dynamic allocation or startup trace')
-            check(not any('warm' in name for name in symbols), 'unexpected warmup in 9 MB probe')
+        nine_mb = config.get('raw12_video_uhd_9mb') or config.get('raw12_video_uhd_9mb_probe')
+        self.payload_bytes = 9_000_000 if nine_mb else 10_000_000
+        if nine_mb:
+            check('rv_uhd_allocate_dynamic' in symbols, 'missing dynamic UHD allocator')
+            check(not any('warm' in name for name in symbols), 'unexpected standby write probe')
         self.two_slot_probe = config.get('raw12_video_uhd_two_slot_probe', False)
         self.class45_probe = config.get('raw12_video_uhd_class45_probe', False)
         self.image_end = MODULE_BASE + metadata['image_bytes']
@@ -308,8 +306,8 @@ def uhd_harness(module_path, pool1):
     return h
 
 
-def check_class45_probe(module_path):
-    request = ((UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095) + 4095
+def check_class45_probe(module_path, payload_bytes):
+    request = ((payload_bytes + 64 + 4095) & ~4095) + 4095
     base, block = 0xbb97d000, 16_588_800
     # Other classes and both generic pools are available in all cases.
     # An unusually large single lease must not substitute for two handles.
@@ -345,8 +343,8 @@ def check_class45_probe(module_path):
               all(cls == 45 for _, cls in h.class_frees), 'incorrect Class 45 release')
 
 
-def check_two_slot_probe(module_path):
-    request = ((UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095) + 4095
+def check_two_slot_probe(module_path, payload_bytes):
+    request = ((payload_bytes + 64 + 4095) & ~4095) + 4095
     pcm_bytes = 4 * 48000 * 5 + 208896 + 4095
     threshold = request + pcm_bytes + (2 << 20) + 4096
     for pool0, pool1, count in ((14_978_120, 22_196_104, 2), (4 * request, threshold, 2),
@@ -723,9 +721,9 @@ def run_tests(module_path):
         check_uhd_capacity(module_path)
         if h.class45_probe:
             check(h.two_slot_probe, 'Class 45 probe missing two-slot diagnostics')
-            check_class45_probe(module_path)
+            check_class45_probe(module_path, h.payload_bytes)
         elif h.two_slot_probe:
-            check_two_slot_probe(module_path)
+            check_two_slot_probe(module_path, h.payload_bytes)
         elif 'rv_uhd_allocate_dynamic' in h.sym:
             check_uhd_dynamic(module_path, h.payload_bytes)
         capacity = h.payload_bytes if 'rv_uhd_allocate_dynamic' in h.sym else 6064 * 2160
