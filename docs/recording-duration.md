@@ -8,8 +8,10 @@
 
 - 普通内录 MOV/MP4 不再受原厂 29 分 59 秒配置上限限制；界面最多显示 `999分59秒`，录像任务后台仍保留真实容量计算值。
 - 当模块包含 `--raw12-video` 且相机菜单中 `RAW video recording` 开启时，时长估算改用压缩 12bit RAW 码率：
-  - `Suppress MOV=On`：只按 ZRV 数据（含帧对齐和 PCM 音频）计算；
-  - `Suppress MOV=Off`：在 ZRV 基础上叠加原厂 MOV/MP4 码率。
+  - `Suppress MOV=On` 时只看 `ZRV card` 的容量，按 ZRV 码率估算，包含帧对齐和 PCM 音频。
+  - `Suppress MOV=Off` 且两路写同一张卡时，按两路合计码率估算。
+  - 分卡混录时，两张卡分别计算，显示较短的可录时间。例如 RAW 写 A（CFexpress）、MOV 写 B（SD）时，A 只计 ZRV，B 使用原厂 MOV 时长。此逻辑已通过模拟，真机待测。
+  - `ZRV card=Auto` 在开文件前优先按就绪的 A 卡估算，否则按 B 卡估算。开文件后如再次计算，以实际写入卷为准。若 A 卡开文件失败而回退到 B，开录前的估算可能有偏差。
   - 压缩率按目标分辨率未压缩 12bit 数据的约 58% 估算，实际会随画面内容变化。
 - 存储空间、文件数量、电池和过热保护仍然有效；显示的可录时长是容量估算，不保证实际写入速度、连续录制时长或温度条件。
 
@@ -43,8 +45,10 @@ For Nikon Z 6II C 1.70. When normal movie recording starts, the module updates t
 
 - Normal internal MOV/MP4 recording is no longer constrained by the native 29 min 59 s configuration limit. The display is capped at `999 min 59 sec`, while the recording task keeps the actual capacity-based value.
 - When the module includes `--raw12-video` and `RAW video recording` is enabled in the camera menu, the duration estimate uses the compressed 12-bit RAW rate:
-  - `Suppress MOV=On`: counts ZRV data only (including frame alignment and PCM audio);
-  - `Suppress MOV=Off`: adds the native MOV/MP4 rate on top of ZRV.
+  - With `Suppress MOV=On`, only the selected ZRV card and the ZRV data rate count, including frame alignment and PCM audio.
+  - With `Suppress MOV=Off`, recording both files to the same card uses the combined data rate.
+  - Split recording uses the shorter of the two card estimates. For RAW on A (CFexpress) and MOV on B (SD), A counts ZRV data alone and B uses the native MOV estimate. This has passed simulation and awaits camera testing.
+  - Before the file opens, `ZRV card=Auto` assumes A when ready and B otherwise. Subsequent calculations use the open file’s volume. If opening A fails and the writer falls back to B, the initial estimate may differ.
   - The compressed rate is estimated at about 58% of uncompressed 12-bit data for the target resolution; actual size varies with scene content.
 - Storage space, file count, battery, and thermal protection still apply. The displayed time is a capacity estimate, not a guarantee of write speed, continuous duration, or thermal conditions.
 

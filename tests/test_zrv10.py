@@ -117,6 +117,48 @@ def tiff_rational_signed(path, wanted_tag):
 
 
 class Zrv10Tests(unittest.TestCase):
+    def test_startup_writes_in_existing_mxic_page(self):
+        data = synthetic_zrv()
+        page = len(data)
+        data.extend(bytes(PAGE_BYTES))
+        struct.pack_into('<4I', data, page, 0x3144584d, 64, PAGE_BYTES, 1)
+
+        def parse():
+            summary = dict(records=0, missing_frames=0, timed_frames=0,
+                           write_total_ms=0, write_max_ms=0, end_reason=None)
+            self.assertEqual([i for i, _, _ in stream_frames(data, summary)], [1, 2, 4])
+            return summary
+
+        self.assertNotIn('startup_writes', parse())
+        struct.pack_into('<4I', data, page + 300 * 4, 0x31575352, 12, 0xffff0000, 48000000 - 65536)
+        struct.pack_into('<16I', data, page + (304 + 11 * 16) * 4, 3, 1, 4096, 2097152,
+                         96000 - 65536, 19056000, 1, 240000, 240000, 200, 18240000,
+                         96000, 0x10516a34, 0, 1, 0)
+        startup = parse()['startup_writes']
+        self.assertEqual(startup['movie_inactive_observed_ms'], 1000)
+        chunk = startup['chunks'][-1]
+        self.assertEqual((chunk['begin_ms'], chunk['write_ms']), (2, 397))
+        self.assertEqual((chunk['accepted_ms'], chunk['other_sync_ms']), (5, 380))
+        self.assertEqual(chunk['other_max_caller'], '0x10516a34')
+        self.assertEqual((chunk['movie_active_before'], chunk['movie_active_after']), (1, 0))
+        self.assertNotIn('cfb_warmup', startup)
+        struct.pack_into('<11I', data, page + 496 * 4, 0x31574352, 1, 3, 480000, 48000, 288000,
+                         96000, 0, 2097152, 0, 0)
+        warm = parse()['startup_writes']['cfb_warmup']
+        self.assertEqual((warm['status'], warm['file'], warm['payload_ms']), ('ok', 'Z62W003.BIN', 6))
+        self.assertEqual((warm['total_ms'], warm['header_ms'], warm['close_ms']), (10, 1, 2))
+        self.assertNotIn('cleanup', warm)
+        for code, label, rc in [(1, 'deleted', 0), (3, 'verify_failed', None), (4, 'delete_failed', 7)]:
+            struct.pack_into('<4I', data, page + 507 * 4, 0x31444352, code, rc or 0, 96000)
+            warm = parse()['startup_writes']['cfb_warmup']
+            self.assertEqual((warm['cleanup'], warm['delete_rc'], warm['cleanup_ms']), (label, rc, 2))
+        struct.pack_into('<2I', data, page + 497 * 4, 4, 0xffffffff)
+        warm = parse()['startup_writes']['cfb_warmup']
+        self.assertEqual((warm['status'], warm['file']), ('no_module_on_a', None))
+        struct.pack_into('<I', data, page + 301 * 4, 13)
+        with self.assertRaisesRegex(ValueError, 'RSW1'):
+            parse()
+
     def test_zrv_white_balance_is_initial_then_per_frame(self):
         data = synthetic_zrv()
         summary = dict(records=0, missing_frames=0, timed_frames=0,

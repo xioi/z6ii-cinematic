@@ -5,7 +5,8 @@ enum {
     RV_PCM_RATE=48000u, RV_PCM_HISTORY=4u*RV_PCM_RATE,
     RV_PCM_BLOCK=96096u, RV_PCM_POOL_BYTES=5u*RV_PCM_BLOCK,
     RV_PCM_MEDIA_BYTES=208896u,
-    RV_PCM_BYTES=RV_PCM_HISTORY*5u+RV_PCM_MEDIA_BYTES
+    RV_PCM_BYTES=RV_PCM_HISTORY*5u+RV_PCM_MEDIA_BYTES,
+    RV_PCM_REQUEST=RV_PCM_BYTES+RV_PAGE_BYTES-1u
 };
 
 static void *rv_pcm_owner;
@@ -22,13 +23,18 @@ static z62_u32 rv_pcm_now(void)
     return RH_CALL(0x106317d5,z62_u32,void)();
 }
 
-static void rv_pcm_start(void)
+static inline z62_u32 rv_pcm_pool_budget(void)
+{
+    return RV_PCM_REQUEST+RV_OPTIONAL_POOL_RESERVE;
+}
+
+static __attribute__((noinline)) void rv_pcm_start(void)
 {
     rv_pcm.anchored=rv_pcm.last_poll=rv_pcm.emitted=rv_pcm.blocks=rv_pcm.partial=rv_pcm.rejected=0;
     rv_pcm.position=rv_pcm.phase=rv_pcm.last_length=0;
     const z62_u32 pool=1u;
-    const z62_u32 request=RV_PCM_BYTES+RV_PAGE_BYTES-1u;
-    if(RH_CALL(0x1034c2b7,z62_u32,z62_u32)(pool)<request+(2u<<20) ||
+    const z62_u32 request=RV_PCM_REQUEST;
+    if(RH_CALL(0x1034c2b7,z62_u32,z62_u32)(pool)<rv_pcm_pool_budget() ||
        RH_CALL(0x1034c2d9,z62_u32,z62_u32)(pool)<request) return;
     rv_pcm_owner=RH_CALL(0x1034c1f1,void *,z62_u32,z62_u32)(request,pool);
     if(!rv_pcm_owner) return;

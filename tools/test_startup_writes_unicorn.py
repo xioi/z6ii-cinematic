@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Run the startup probe through a simulated direct write with two synchronous submits."""
+import json
+import struct
+import sys
+from pathlib import Path
+
+from unicorn import UC_HOOK_MEM_WRITE
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+                               UC_ARM_REG_R2, UC_ARM_REG_R3)
+from test_class_pool_unicorn import Harness, HEAP_BASE, MODULE_BASE, TICK_PAGE
+
+CLEAN = 0x1034bdac
+WRITE = 0x104739c8
+FILE_SERVICE = 0x105c17e4
+CONTROL = 0x20012618
+VIDEO = 0x01000002
+SUBMIT = 0x10518470
+OTHER_RETURN = 0x10516a34
+DATA_RETURN = 0x1051676a
+ACTIVE = 0xc18117a8
+TICK = TICK_PAGE + 8
+
+
+class WriteHarness(Harness):
+    def __init__(self, path):
+        super().__init__(path)
+        symbols = json.loads(Path(str(path) + '.json').read_text())['symbols']
+        self.sym.update({k: MODULE_BASE + v for k, v in symbols.items()})
+        for page in (0x10473000, 0x10516000, 0x10518000, 0x105c1000,
+                     0xc1811000, 0x20012000, 0x20015000):
+            self.uc.mem_map(page, 4096)
+        self.write32(ACTIVE, 1)
+        self.write32(TICK, 0xffff0000)
+        self.write32(self.sym['rv_mxic_win'] + 18 * 4, 1)  # probe_done
+        self.write32(self.sym['rv_mxic_orig_submit'], SUBMIT | 1)
+        self.write32(self.sym['rv_write_trace_stage'], 3)
+        if 'rv_write_trace_ordinal' in self.sym:
+            self.write32(self.sym['rv_write_trace_ordinal'], 1)
+        self.changes = []
+        self.uc.hook_add(UC_HOOK_MEM_WRITE, self.track_control, begin=CONTROL, end=CONTROL + 3)
+        self.service = []
+        self.count = 0
+
+    def track_control(self, uc, access, address, size, value, user_data):
+        self.changes.append(value)
+
+    def set_video(self):
+        self.write32(CONTROL, VIDEO)
+        self.write32(0x20012490, 0x00940002)
+        self.write32(0x200124a0, 0x00940002)
+        self.write32(0x20015010, 0xf8f8fc00)
+
+    def submit(self, caller):
+        self.uc.reg_write(UC_ARM_REG_R2, 0)
+        self.uc.reg_write(UC_ARM_REG_R3, 0)
+        self.uc.reg_write(UC_ARM_REG_LR, caller | 1)
+        self.uc.reg_write(UC_ARM_REG_PC, self.sym['rv_mxic_submit_hook'])
+
+    def _hook(self, uc, address, size, user_data):
+        if address == CLEAN:
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+        elif address == FILE_SERVICE:
+            self.service.append((self.read32(self.sym['rv_mxic_active']), self.read32(CONTROL)))
+            self.write32(uc.reg_read(UC_ARM_REG_R3), uc.reg_read(UC_ARM_REG_R2))
+            uc.reg_write(UC_ARM_REG_R0, 0)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+        elif address == WRITE:
+            self.resume = uc.reg_read(UC_ARM_REG_LR)
+            self.write32(uc.reg_read(UC_ARM_REG_R3), uc.reg_read(UC_ARM_REG_R2))
+            self.submit(OTHER_RETURN)
+        elif address == SUBMIT:
+            self.count += 1
+            self.write32(TICK, self.read32(TICK) + (48000 if self.count % 2 else 96000))
+            uc.reg_write(UC_ARM_REG_R0, 0)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+        elif address == OTHER_RETURN:
+            self.submit(DATA_RETURN)
+        elif address == DATA_RETURN:
+            self.write32(ACTIVE, 0)
+            uc.reg_write(UC_ARM_REG_R0, 0)
+            uc.reg_write(UC_ARM_REG_PC, self.resume)
+        else:
+            super()._hook(uc, address, size, user_data)
+
+
+class CheckpointHarness(WriteHarness):
+    def __init__(self, path):
+        super().__init__(path)
+        for page in (0x104d6000, 0x24070000, 0x20380000, 0x20069000):
+            self.uc.mem_map(page, 4096)
+        self.files = []
+        self.closed = []
+        self.snapshot = None
+
+    def _hook(self, uc, address, size, user_data):
+        r0, r1 = uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)
+        result = 0
+        if address == 0x104d67a4:
+            self.files.append(bytes(uc.mem_read(r1, 14)).rstrip(bytes(1)))
+        elif address == 0x104d67a8:
+            result = 0x043a0080 if len(self.files) == 1 else 0
+        elif address == 0x104d6834:
+            pass
+        elif address == 0x105c1896:
+            result = 37
+        elif address == FILE_SERVICE:
+            self.snapshot = bytes(uc.mem_read(self.read32(r1 + 4), uc.reg_read(UC_ARM_REG_R2)))
+            return super()._hook(uc, address, size, user_data)
+        elif address == 0x105c1748:
+            self.closed.append(r0)
+        else:
+            return super()._hook(uc, address, size, user_data)
+        uc.reg_write(UC_ARM_REG_R0, result)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+
+def check_checkpoint(path):
+    h = CheckpointHarness(path)
+    h.set_video()
+    if h.class45_probe:
+        h.add_sim_class(45, 0xbb97d000, 33_177_600, 16_588_800, mode=0, units=2)
+        if h.call('rv_uhd_allocate_dynamic', [64]) != 2:
+            raise AssertionError('Class 45 allocation failed before checkpoint')
+    h.write32(h.sym['rv_active_slots'], 2)
+    h.write32(h.sym['rv_capacity'], h.payload_bytes)
+    h.write32(h.sym['rv_file_offset'], 4096)
+    h.call('rv_start_diag_write', [0])
+    if h.files != [br'B:\RVS000.BIN', br'B:\RVS001.BIN'] or h.closed != [37]:
+        raise AssertionError((h.files, h.closed))
+    header = struct.unpack('<57I', h.snapshot)
+    if header[:3] != (0x31535652, 2, 0) or header[12] != 2 or header[14] != h.payload_bytes:
+        raise AssertionError('wrong checkpoint contents')
+    if h.class45_probe:
+        from analyze_zrv_source import read_allocations
+        allocations = read_allocations(h.snapshot, 64)
+        if [(a['backend'], a['pool']) for a in allocations] != [('class', 45)] * 2:
+            raise AssertionError('Expected two Class 45 allocations in the SD snapshot')
+    if h.changes or h.read32(h.sym['rv_file_offset']) != 4096 or h.read32(h.sym['rv_card_write_calls']):
+        raise AssertionError('checkpoint disturbed ZRV counters or MXIC')
+    print(f'{path}: startup checkpoint passed')
+
+
+def check_sd(path):
+    # A cached discovery or a missing CFB controller must never arm an SD write.
+    for original in (0, SUBMIT | 1):
+        h = WriteHarness(path)
+        h.write32(h.sym['raw12_export_direct_enabled'], 0)
+        h.write32(h.sym['rv_mxic_orig_submit'], original)
+        h.set_video()
+        for active in (1, 0):
+            h.write32(ACTIVE, active)
+            status = h.call('raw12_export_write', [1, HEAP_BASE, 4096])
+            if status or h.read32(CONTROL) != VIDEO:
+                raise AssertionError('SD write failed or changed video control')
+        if h.service != [(0, VIDEO)] * 2 or h.count or h.changes:
+            raise AssertionError(f'SD activated NVMe window: {h.service}')
+    print(f'{path}: SD isolation passed')
+
+
+def check_writes(path):
+    check_sd(path)
+    h = WriteHarness(path)
+    if h.two_slot_probe:
+        check_checkpoint(path)
+    h.set_video()
+    status = h.call('raw12_export_write', [1, HEAP_BASE, 4096])
+    if status or h.count != 2 or h.changes != [0, VIDEO] or h.service:
+        raise AssertionError('CFB submit window missing or not restored')
+    print(f'{path}: CFB window passed')
+    if 'rv_start_writes' not in h.sym:
+        return
+    h = WriteHarness(path)
+    base = h.sym['rv_start_writes']
+    for i in range(13):
+        status = h.call('raw12_export_write', [1, HEAP_BASE, 4096])
+        if status or h.read32(h.sym['rv_start_chunk']):
+            raise AssertionError('write failed or probe pointer leaked')
+        if i == 11:
+            snapshot = h.uc.mem_read(base, 12 * 64)
+    if h.count != 26 or h.uc.mem_read(base, 12 * 64) != snapshot:
+        raise AssertionError('incorrect submit count or startup trace overwritten')
+    for i, row in enumerate(struct.iter_unpack('<16I', snapshot)):
+        expected = (3, 1, 4096 * i, 4096, (0xffff0000 + 144000 * i) & 0xffffffff,
+                    144000, 1, 96000, 96000, 1, 48000, 48000, OTHER_RETURN, 0, int(i == 0), 0)
+        if row != expected:
+            raise AssertionError((i, row, expected))
+    print(f'{path}: startup probe passed')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 2:
+        sys.exit('Pass a startup probe Z62APP.BIN path')
+    for module in sys.argv[1:]:
+        check_writes(Path(module))

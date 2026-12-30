@@ -2,20 +2,34 @@
 
 # RAW 视频（ZRV v13）
 
-RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文件。EI 曝光指数见[曝光指数（EI）模式](exposure-index.md)。推荐在相机菜单中选择 12bit，并优先使用已通过 1080p60 真机验证的 MXIC 写窗口构建（见下方步骤）；当前 `release/Z62APP.BIN` 已包含这个 1080p60 验证构建。同时启用录像时长扩展（`--movie`）时，剩余录制时间会按压缩 12bit RAW 码率估算，并按 `Suppress MOV` 决定是否叠加原厂 MOV 码率；若构建未包含 `--movie`，剩余时间不会据此调整。压缩率随画面变化，正式拍摄前仍应短时试录并检查文件。
+RAW 视频使用 `--raw12-video` 构建，将连续 RAW 帧保存为 ZRV v13 文件。EI 曝光指数见[曝光指数（EI）模式](exposure-index.md)。推荐在相机菜单中选择 12bit，并优先使用已通过 1080p60 真机验证的 MXIC 写窗口构建（见下方步骤）。启用[录像时长扩展](recording-duration.md)（`--movie`）后，只录 RAW 时按 `ZRV card` 的剩余容量估算。同卡混录时合计两路码率，分卡混录时取两张卡可录时间的较短值（真机待测）。压缩率随画面变化，正式拍摄前仍应短时试录并检查文件。
 
 ## 当前验证状态
 
 - **1080p60 12bit：已验证可用。** 在 CFexpress A 卡、启用 MXIC 写窗口的直接写构建下，单 ZRV 长录正常；`Suppress MOV=On` 只写 ZRV，较早约 27 秒长录为 1600/1629 有效帧（约 98.2%，58.9 fps）。
 - **同时录制 MOV/MP4：已验证可用。** `Suppress MOV=Off` 下混合录制约 113 秒：`DSC_1086.MOV` 为 1920×1080 60000/1001、6774 帧、113.013 秒，完整解码通过；ZRV 为 6662 条记录、6661 个有效帧，仅 1 个缺帧占位。混合录制必须使用 direct write + MXIC 窗口；ZRV 若走文件服务会占满文件服务队列并导致原生 MOV 写入异常。ZRV 文件序号会持久化到 `Z62MOD.CFG`，后续录制直接从下一个空序号开始，启动约 10–30ms；仅首次升级或配置缺少序号时会扫描一次已有 ZRV 文件（约每个文件 0.3s，已有 8 个文件约 2.6s）。
-- **4K RAW：尚未测试，当前不可用。** 4K30 尝试会在启动内存分配阶段失败（生成 `RVSxxx.BIN`，reason `0x3002`），不会生成 4K ZRV；当前 4 槽缓冲与可用内存池无法容纳 4K 源帧。
+- **4K RAW（3840×2160，12 位）。** `release` 和 `nightly` 默认从预览源直接编码，动态分配 2–8 个 9 MB 输出槽。模块不再预写测试文件，也不会删除旧版留下的 `Z62Wxxx.BIN`。CFexpress 和 SD 的短测使用带首写计时的诊断构建。发布包、长录和 4K 混录 MOV 仍待真机验证。
 - 早期 1080p24 / 1080p30 可使用 SD 卡录制的记录仍保留，但不等同于当前 1080p60 CFexpress 验证结论。
+
+**仅插 SD 卡时。** `ZRV card = Auto` 实际打开 B 卷后，ZRV、RST 和 B 卷启动诊断使用原厂文件服务，跳过 CFexpress 的 MXIC 控制。旧版曾在只插 SD 卡录制 4K 30p 后出现粉色噪声和卡死。关闭 SD 路径的 MXIC 控制后仍收到粉屏反馈，故障原因未明。9 MB 动态槽版 V024 在 SD 卡上实际使用七槽，用户确认停录无粉噪。90 个时间线位置仅 33 个有画面，约 10.99 fps。请勿依赖该组合正式拍摄。
+
+**双槽隔离测试。** 仅在显式指定 `--raw12-video-uhd-two-slot-probe` 的构建中，4K 直连从通用池 0 和 1 各申请一个输出槽，任何目标卡均使用双槽。无法取得两槽时中止 RAW 启动。B 卷写完 ZRV 文件头后，模块在采帧前尝试写入并关闭独立的 `RVSxxx.BIN`。用 `python3 tools/analyze_zrv_source.py RVSxxx.BIN` 读取，原因码 `0x0000` 表示启动快照。该文件单独编号，未必与 ZRV 同号。此前 10 MB 版仅插 SD 卡录制 4K 30p，两段短片均正常停录，未报告粉屏。两段有效帧率分别为 8.99 和 8.35 fps，均有大量缺帧。槽数、内存来源和启动写入时序同时变化，仍不能确定粉屏原因。
+
+**Class 45 双槽对照。** `--raw12-video-uhd-class45-probe` 启用同样的 4K 双槽测试，两个输出槽分别占用独立的 Class 45 块。不能取得两块时中止 RAW 启动，不向其他池申请输出槽。仅插 SD 卡，保持 Auto、4K 30p、12 位、Suppress MOV 开启。短录并观察停录后能否恢复预览。保留 RVS、RST 和 ZRV。成功启动时 RVS 中应有两条 Class 45 分配。此前 10 MB 版 V023 真机短录确认两块均来自 Class 45，停录后预览正常恢复。85 个时间线位置中仅 27 个有画面，约 9.52 fps。单次短测无法确认长录稳定性或多槽粉屏原因。
+
+**首段早停排查。** `nightly` 或显式加 `--raw12-video-startup-probe` 的诊断构建在 ZRV 的 MXD1 页记录前 12 次分块写入。请配对保留同名 ZRV 和 RST。用 `python3 tools/analyze_zrv_source.py Z62Vxxx.ZRV Z62Vxxx.RST` 查看 `stream.startup_writes`。原厂状态退出时间是模块首次观察到的时间。双槽版的两段 SD 实录均取得 12 条计时记录。CFexpress V032 首帧的首个 2 MiB 分块耗时 368.742 ms，下一段 V033 仅 12.519 ms。原厂停录触发条件仍未确定。
+
+**CFexpress 短测。** V035 实测七槽，音频缓冲分配成功，首帧写入 35.629 ms，208/208 个位置均有画面。用户未观察到卡顿。此结果来自 `--profile release --raw12-video-startup-probe` 对应的计时版。单次短测无法确认首录问题已解决。
+
+**4K 短录步骤。** 在视频菜单选择 2160p 24p 或 30p，在模块菜单选择 `RAW video = 12-bit`、`ZRV card = A (CFB)` 和 `Suppress MOV = On`。短录后检查 ZRV 和 RST。若报 `0x3002`，检查启动分配记录。
+
+**4K 直连容量与风险。** `--raw12-video-direct-source --raw12-video-uhd-9mb` 将 3840×2160 的 NEF 输出净载荷限制设为每槽 9,000,000 字节，按实际分配保留 2–8 个槽。少于两槽时释放并停止启动。启用音频时，从通用池 1 追加视频槽前会为 PCM 和分配开销预留 3,274,239 字节。此前 10 MB 版 V029–V031 真机均取得六槽和音频缓冲。第一段首帧写入 397 ms，录制提前退出。连续再录两段均正常。早停原因待查。回调报告零长度或超限时丢弃该帧，启用跟踪时记录 `0x330b`。硬件写入边界尚未验证，回调无法防止越界。短测结果不能保证高噪声或高细节场景下的写入安全。
 
 ## 1080p60 录制步骤
 
-1. 安装[全功能模块](../README.md#第三步安装全功能模块)并使用当前发布包：`release/Z62APP.BIN`（SHA-256 `7a9de4a6997963132c44a151edafc4f500b0b0644ec82a51df5293528a528019`），其中包含 12bit RAW、MXIC 写窗口、OpenGate 等全部功能。
+1. 使用本分支的 [release 构建](building.md)生成 `Z62APP.BIN` 并安装。旧版发布包可能不含 4K 直连。
 2. 在模块菜单确认 `RAW video = 12-bit`、`ZRV card = A (CFB)`。只录 ZRV 选 `Suppress MOV = On`；同时录制 MOV 选 `Suppress MOV = Off`。
-3. 进入 1080p60 视频模式并按录像键录制；停止后 ZRV 和（混合模式下的）MOV 写入 CFexpress 卡。不要使用 4K 模式尝试 RAW 录制。首次升级后的第一次录制会扫描一次已有 ZRV 文件，可能比 MOV 晚约 2 秒开始；之后序号持久化，ZRV 与 MOV 基本同时启动。
+3. 进入 1080p60 视频模式并按录像键录制；停止后 ZRV 和（混合模式下的）MOV 写入 CFexpress 卡。首次升级后的第一次录制会扫描一次已有 ZRV 文件，可能比 MOV 晚约 2 秒开始；之后序号持久化，ZRV 与 MOV 基本同时启动。
 4. 使用下方转换器或 `tools/zrv_to_dng.py` 检查 DNG/音频；首次使用先短录并确认文件与丢帧统计。
 
 ## ZRV 文件与位深
@@ -116,6 +130,12 @@ python3 tools/zrv_to_dng.py /path/to/Z62V000.ZRV \
 
 ## RST 诊断文件
 
+**UHD 直连校验，当前构建真机待测。** 提交前检查保持不变。回调码为 `0x42192C02` 且长度在 1 至输出容量之间时，即使回调时源哈希变化也送入写队列，并在可用的跟踪记录中标记 `0x330C`。无跟踪记录时采用相同判定。异常长度和未识别回调码分别记 `0x330B` 和 `0x330D` 并丢帧。`--raw12-video-tear-probe` 仅为 3840×2160 增加九区采样。画面可能撕裂或无法解码，请勿用于正式拍摄。建议拍摄有竖直边缘的横向运动片段，控制在 10–12 秒，避免 512 条跟踪记录覆盖开头。
+
+配对分析下方的 ZRV 和 RST 后，查看顶层 `review_ordinals`。列表按 ZRV 时间轴从 1 开始，逐帧对照前后各一帧；若播放器从 0 起算且保留缺帧位置，帧号减 1。`direct_check.changed_blocks` 给出九个采样块中发生变化的块、变化字节数与首末变化位置。纵向为从 0 起算的裁剪图像行号，横向为从 0 起算的行内 RAW 字节偏移。额外两列变化只作记录。标记和采样均不能证明撕裂。
+
+直连模式下，`direct_source.source_changes` 列出提交后检测到源采样变化的帧。新版实验模块还会在 `check.changed_rows_pct` 中标明变化的采样行（画面高度的 25%、50%、75%），`notifications_to_check` 为通知至回调校验时的通知序号增量。旧记录没有这些细节。采样变化无法确定 NEF 实际读到了哪些像素。
+
 若录制时另有生成 RST 跟踪文件，可单独分析或与 ZRV 配对：
 
 ```sh
@@ -132,20 +152,34 @@ RST 用于诊断采集和写入行为，不是转码输入；普通 ZRV 转 DNG 
 
 # RAW video (ZRV v13)
 
-RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v13. For Exposure Index (EI), see [Exposure Index (EI) mode](exposure-index.md#english). Select 12-bit in the camera menu and use the MXIC write-window build that has been validated for 1080p60 (see the steps below); the current `release/Z62APP.BIN` includes this 1080p60-validated build. When recording-duration extension (`--movie`) is also enabled, the remaining-time estimate uses the compressed 12-bit RAW rate and adds the native MOV rate according to `Suppress MOV`; without `--movie` the remaining time is not adjusted for RAW. Compression varies with the scene, so make a short test and inspect the files before important use.
+RAW video uses a `--raw12-video` build and stores continuous RAW frames in ZRV v13. For Exposure Index (EI), see [Exposure Index (EI) mode](exposure-index.md#english). Select 12-bit in the camera menu and use the MXIC write-window build that has been validated for 1080p60 (see the steps below). With the [recording duration extension](recording-duration.md#english) (`--movie`), RAW-only recording uses the free space on the selected ZRV card. Mixed recording uses the combined rate on a shared card or the shorter of the two card estimates on separate cards. Split recording awaits camera testing. Compression varies with the scene, so make a short test and inspect the files before important use.
 
 ## Current verification status
 
 - **1080p60 12-bit: validated and usable.** With a CFexpress A card and the direct-write build with the MXIC write window, ZRV-only recording works; an earlier ~27-second run with `Suppress MOV=On` produced 1600 valid frames out of 1629 (about 98.2%, 58.9 fps).
 - **Simultaneous MOV/MP4 recording: validated and usable.** With `Suppress MOV=Off`, a mixed recording of about 113 seconds produced `DSC_1086.MOV` at 1920×1080 60000/1001, 6774 frames, 113.013 s, decoding cleanly; ZRV contains 6662 records with 6661 valid frames and only one missing-frame placeholder. Mixed recording must use direct write + the MXIC window: routing ZRV through the file service saturates that queue and makes the native MOV writer fail. The ZRV file sequence is persisted in `Z62MOD.CFG`, so later recordings start directly from the next free index (~10–30 ms). Only the first run after installation or with a missing saved index scans existing ZRV files once (about 0.3 s per file, ~2.6 s for 8 files).
-- **4K RAW: not tested and currently unavailable.** A 4K30 attempt fails during startup memory allocation (writes `RVSxxx.BIN`, reason `0x3002`) and produces no 4K ZRV. The current 4-slot buffers and available memory pools cannot fit 4K source frames.
+- **4K RAW (3840×2160, 12-bit).** Both `release` and `nightly` encode directly from preview memory and allocate two to eight 9 MB outputs by default. The module no longer writes standby test files and leaves existing `Z62Wxxx.BIN` files untouched. Short CFexpress and SD trials used the build with startup timing. The packaged release, long recordings and simultaneous 4K MOV recording still need camera testing.
 - Earlier results showing 1080p24 / 1080p30 on SD cards remain recorded, but they do not represent the current 1080p60 CFexpress result.
+
+**SD only.** When `ZRV card = Auto` opens volume B, the ZRV, RST and volume B startup diagnostics use the native file service without CFexpress MXIC control. A previous build showed pink noise and froze after a 4K 30p recording with only an SD card inserted. Pink noise was reported again after disabling MXIC control on SD. The cause remains unknown. In SD trial V024 the 9 MB build used seven dynamic slots and the operator reported no pink noise after stopping. Only 33 of 90 timeline positions contained images, about 10.99 fps. Avoid relying on this setup for production work.
+
+**Two-slot diagnostic.** Builds with `--raw12-video-uhd-two-slot-probe` request one output from each generic pool for direct 4K capture on either card. RAW startup stops if either allocation fails. On volume B, after writing the ZRV header and before capturing frames, the module attempts to write and close an independently numbered `RVSxxx.BIN`. Read it with `python3 tools/analyze_zrv_source.py RVSxxx.BIN`. Reason `0x0000` indicates a startup snapshot. Two short 4K 30p clips from the earlier 10 MB build recorded with only an SD card inserted stopped normally with no reported pink noise. They contained just 8.99 and 8.35 unique frames per second. The slot count, memory pools and startup timing all changed, so the cause of the pink noise remains uncertain.
+
+**Class 45 comparison.** `--raw12-video-uhd-class45-probe` runs the same 4K two-slot test with a separate Class 45 block for each output. RAW startup stops if either block is unavailable. No other pool supplies video outputs. Use only the SD card with Auto, 4K 30p, 12-bit RAW and Suppress MOV enabled. After a short clip, check whether live view resumes. Keep the RVS, RST and ZRV files. A successful startup snapshot should show two Class 45 allocations. On camera, V023 from the earlier 10 MB build used two Class 45 blocks and live view resumed normally. Only 27 of 85 timeline positions contained images, about 9.52 fps. This short test does not establish long-term stability or explain the pink noise seen with more slots.
+
+**Early stop on the first clip.** The `nightly` profile and builds with `--raw12-video-startup-probe` log the first 12 write calls in the MXD1 page of the ZRV. Keep both the ZRV and the matching RST. Run `python3 tools/analyze_zrv_source.py Z62Vxxx.ZRV Z62Vxxx.RST` and inspect `stream.startup_writes`. The reported stop time is when the module first observed the inactive movie state. Both SD clips from the two-slot build contained all 12 timing records. On CFexpress, the first 2 MiB write of frame one took 368.742 ms in V032 and 12.519 ms in V033. The native stop trigger remains unknown.
+
+**CFexpress short test.** V035 obtained seven slots and an audio buffer. The first frame took 35.629 ms to write. All 208 positions contained images and the operator reported no stutter. The tested build corresponds to `--profile release --raw12-video-startup-probe`. One short trial cannot establish first-recording reliability.
+
+**Short 4K recording.** Select 2160p at 24p or 30p. Set `RAW video = 12-bit`, `ZRV card = A (CFB)` and `Suppress MOV = On`. Check the ZRV and RST after recording. For `0x3002`, inspect the startup allocation log.
+
+**4K direct-source capacity and risk.** `--raw12-video-direct-source --raw12-video-uhd-9mb` sets the requested NEF payload limit to 9,000,000 bytes per 3840×2160 output. The allocator keeps two to eight slots and releases them if fewer than two are available. With audio enabled, each additional video allocation from generic pool 1 must leave 3,274,239 bytes for PCM, headroom and allocation overhead. The earlier 10 MB trials V029–V031 all obtained six slots and an audio buffer on camera. The first clip stopped early after a 397 ms first write. The following two clips recorded normally. The cause of the early stop is still under investigation. Zero or oversized callback lengths cause the frame to be dropped with trace result `0x330b` when tracing is enabled. Hardware enforcement is unverified, and the callback cannot prevent an out-of-bounds write. Short tests cannot establish safe writes in high-noise or highly detailed scenes.
 
 ## 1080p60 recording steps
 
-1. Install the [full-feature module](../README.en.md#step-3-install-the-full-feature-module) and use the current release: `release/Z62APP.BIN` (SHA-256 `7a9de4a6997963132c44a151edafc4f500b0b0644ec82a51df5293528a528019`), which includes 12-bit RAW, the MXIC write window, OpenGate, and all other features.
+1. Build and install `Z62APP.BIN` using the [release profile](building.md) on this branch. Older packages may lack direct 4K input.
 2. In the module menu confirm `RAW video = 12-bit` and `ZRV card = A (CFB)`. Use `Suppress MOV = On` for ZRV-only recording; use `Suppress MOV = Off` to record MOV simultaneously.
-3. Enter 1080p60 movie mode and press record; after stopping, ZRV (and MOV in mixed mode) are written to the CFexpress card. Do not attempt 4K RAW recording. The very first recording after installation scans existing ZRV files once and may start ZRV about 2 seconds after MOV; after the sequence is saved, ZRV and MOV start essentially together.
+3. Enter 1080p60 movie mode and press record; after stopping, ZRV (and MOV in mixed mode) are written to the CFexpress card. The very first recording after installation scans existing ZRV files once and may start ZRV about 2 seconds after MOV; after the sequence is saved, ZRV and MOV start essentially together.
 4. Convert or inspect with the converter below or `tools/zrv_to_dng.py`; start with a short clip and check the file and dropped-frame statistics.
 
 ## ZRV files and bit depth
@@ -247,6 +281,12 @@ python3 tools/zrv_to_dng.py /path/to/Z62V000.ZRV \
 ```
 
 ## RST diagnostics
+
+**Direct UHD checks, current build pending camera testing.** Pre-submit checks are unchanged. A callback with code `0x42192C02` and a length from 1 through the output capacity can queue a frame even when the source hash changes. The trace marks such frames with `0x330C` when available. The same decision applies without a trace. Invalid lengths and unexpected callback codes drop the frame with `0x330B` and `0x330D`, respectively. The optional `--raw12-video-tear-probe` adds nine-region sampling at 3840×2160. Frames may tear or fail to decode. Use only for testing. Pan across vertical edges for 10–12 seconds to stay within the 512-record trace.
+
+Analyze the paired ZRV and RST below and inspect the top-level `review_ordinals`. Compare each listed frame with its immediate neighbors. ZRV ordinals start at 1. Subtract 1 for a zero-based timeline that preserves gaps. The `direct_check.changed_blocks` entries report changed byte counts and first and last differences across nine sampled blocks. Rows and RAW byte offsets within each cropped row start at zero. The two extra columns are diagnostic only. A marker or sample change alone cannot establish tearing.
+
+In direct-source mode, `direct_source.source_changes` lists source sample changes detected after submission. The experimental trace also reports changed sample rows at 25%, 50% and 75% of image height in `check.changed_rows_pct`. The `notifications_to_check` field counts notification advances up to the callback check. Older traces lack these details. Sample changes cannot establish which pixels the NEF encoder read.
 
 If recording also produced an RST trace, analyze it alone or with its ZRV:
 

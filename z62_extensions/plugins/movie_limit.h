@@ -16,6 +16,7 @@
 #define ML_BYTE(a) (*(volatile unsigned char *)(a))
 #define ML_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define ML_STOCK_MS 1799000u
+#define ML_WRITER_CONFIG 0xc1f598c8u
 #define ML_MAX_MS 359999000u
 #define ML_DISPLAY_MAX_MS 59999000u
 #define ML_UI_SLOT Z62_HOOK_MOVIE_UI
@@ -38,10 +39,8 @@ static z62_u32 movie_limit_raw_enabled(void)
     return z62_raw12_enabled();
 }
 
-static z62_u32 movie_limit_raw_suppress_mov(void)
-{
-    return z62_raw12_suppress_mov() ? 1u : 0u;
-}
+/* Defined by the RAW writer in raw12_video.h in this module. */
+static z62_u32 z62_raw12_recording_volume(void);
 
 static z62_u32 movie_limit_selector0(z62_u32 value)
 {
@@ -122,24 +121,21 @@ static unsigned long long movie_limit_raw_overhead(z62_u32 config)
     return overhead;
 }
 
-static z62_u32 movie_limit_raw_duration(z62_u32 config,z62_u32 lo,z62_u32 hi,
-                                        z62_u32 volume_word,const z62_u32 entry[8])
+static z62_u32 movie_limit_raw_duration(z62_u32 config,unsigned long long available,
+                                        z62_u32 volume_word,const z62_u32 entry[8],
+                                        z62_u32 shared)
 {
     typedef unsigned long long u64;
+    if(!volume_word || volume_word>0x2000000u) return 0;
     z62_u32 audio_mode=movie_limit_audio_mode(config);
-    z62_u32 mov_rate=movie_limit_mov_rate(entry,audio_mode);
-    z62_u32 raw_rate=movie_limit_raw_rate(entry,audio_mode);
-    if(!raw_rate) return 0;
-    u64 total_rate=(u64)raw_rate+
-        (movie_limit_raw_suppress_mov() ? 0u : (u64)mov_rate);
-    if(!total_rate) return 0;
-    u64 available=((u64)hi<<32)|(u64)lo;
+    u64 rate=movie_limit_raw_rate(entry,audio_mode);
+    if(!rate) return 0;
+    if(shared) rate+=movie_limit_mov_rate(entry,audio_mode);
     u64 overhead=movie_limit_raw_overhead(config);
     if(available<=overhead) return 0;
-    u64 duration=ML_CALL(0x10439580u,u64,u64,u64)(available-overhead,total_rate);
+    u64 duration=ML_CALL(0x10439580u,u64,u64,u64)(available-overhead,rate);
     if(duration) --duration;
     if(duration>362439u) duration=362439u;
-    if(!volume_word || volume_word>0x2000000u) return 0;
     return (z62_u32)(duration*1000u);
 }
 #endif
@@ -151,49 +147,81 @@ static z62_u32 movie_limit_normal(z62_u32 config)
         ML_WORD(config+8)!=1 && ML_WORD(config+16)!=1;
 }
 
-static z62_u32 movie_limit_capacity(z62_u32 config)
+/* C 1.70 builds both volume records at 0x104779f8. The selected index
+ * at config+0x88 belongs to MOV, not necessarily to the ZRV writer. */
+static unsigned long long movie_limit_available(z62_u32 config,z62_u32 volume)
 {
-    z62_u32 selected=ML_BYTE(config+0x88),volumes=config+0x40;
-    if (!movie_limit_normal(config) || selected>1 || !ML_WORD(volumes)) return 0;
-    z62_u32 volume=volumes+32u*selected;
-    z62_u32 reserve=ML_WORD(config+0x94),files=ML_WORD(config+0xcc);
-    if (ML_BYTE(volume+8)!=5 || ML_WORD(volume+0x20)<files+ML_WORD(config+0x90)) return 0;
-    z62_u32 lo=ML_WORD(volume+0x10),hi=ML_WORD(volume+0x14);
-    if (!hi && lo<=reserve) return 0;
-    hi-=lo<reserve;
-    lo-=reserve;
-#if Z62_RAW12_VIDEO
-    z62_u32 raw_lo=lo,raw_hi=hi;
-#endif
-    if (!ML_BYTE(config+4) && ML_BYTE(config+6)<=1 && !ML_BYTE(volume+0x1c) && hi) {
+    typedef unsigned long long u64;
+    if(ML_BYTE(volume+8)!=5 ||
+       ML_WORD(volume+0x20)<ML_WORD(config+0xcc)+ML_WORD(config+0x90)) return 0;
+    u64 available=((u64)ML_WORD(volume+0x14)<<32)|ML_WORD(volume+0x10);
+    z62_u32 reserve=ML_WORD(config+0x94);
+    return available>reserve ? available-reserve : 0;
+}
+
+static z62_u32 movie_limit_mov_duration(z62_u32 config,z62_u32 mov)
+{
+    unsigned long long available=movie_limit_available(config,mov);
+    if(!available) return 0;
+    z62_u32 lo=(z62_u32)available,hi=(z62_u32)(available>>32);
+    if(!ML_BYTE(config+4) && ML_BYTE(config+6)<=1 && !ML_BYTE(mov+0x1c) && hi) {
         lo=0xffffffffu;
         hi=0;
     }
-    z62_u32 volume_word=ML_WORD(volume+0x18);
-    z62_u32 request[8]={0,config,lo,hi,volume_word,files,0,0};
-    z62_u32 duration=ML_CALL(0x1049261du,z62_u32,z62_u32)((z62_u32)request);
+    z62_u32 request[8]={0,config,lo,hi,ML_WORD(mov+0x18),ML_WORD(config+0xcc),0,0};
+    return ML_CALL(0x1049261du,z62_u32,z62_u32)((z62_u32)request);
+}
+
+static z62_u32 movie_limit_capacity(z62_u32 config,z62_u32 current)
+{
+    if(!current || current>ML_STOCK_MS || !movie_limit_normal(config)) return 0;
+    z62_u32 selected=ML_BYTE(config+0x88),volumes=config+0x40;
+    if(selected>1 || !ML_WORD(volumes)) return 0;
+    z62_u32 mov=volumes+32u*selected;
+    z62_u32 duration;
 #if Z62_RAW12_VIDEO
     if(movie_limit_raw_enabled()) {
+        z62_u32 mode=z62_raw12_recording_volume();
+        if(!mode) mode=z62_raw12_volume_mode();
+        /* Auto tries A first, then B. No file opens or card I/O in the UI. */
+        if(!mode) mode=ML_BYTE(volumes+8)==5 ? 1u : 2u;
+        z62_u32 zrv=volumes+32u*(mode-1u);
+        z62_u32 mixed=!z62_raw12_suppress_mov();
+        z62_u32 split=mixed && zrv!=mov;
+        z62_u32 mov_ms=0;
+        /* Below 29:59 replace only the native capacity estimate. A shorter
+         * unrelated limit or a previously adjusted counter must survive. */
+        if(split || current!=ML_STOCK_MS) {
+            mov_ms=movie_limit_mov_duration(config,mov);
+            if(current!=ML_STOCK_MS && current!=mov_ms) return 0;
+        }
+        unsigned long long available=movie_limit_available(config,zrv);
         z62_u32 entry[8];
-        if(movie_limit_format(config,entry))
-            duration=movie_limit_raw_duration(config,raw_lo,raw_hi,volume_word,entry);
-    }
+        if(!available || !movie_limit_format(config,entry)) return 0;
+        duration=movie_limit_raw_duration(config,available,ML_WORD(zrv+0x18),
+                                         entry,mixed && zrv==mov);
+        if(split && mov_ms<duration) duration=mov_ms;
+    } else
 #endif
+    {
+        if(current!=ML_STOCK_MS) return 0;
+        duration=movie_limit_mov_duration(config,mov);
+    }
     return duration>ML_MAX_MS ? ML_MAX_MS : duration;
 }
 
 static void movie_limit_record(z62_u32 events)
 {
-    const z62_u32 config=0xc1f598c8u,parent=0xc1f59078u;
+    const z62_u32 config=ML_WRITER_CONFIG,parent=0xc1f59078u;
     z62_u32 extended=0;
     if ((events&1u) && !ML_BYTE(0xc18117a8u) && !ML_BYTE(config+0x58) &&
         !ML_BYTE(config+0x64) && ML_BYTE(config+0x67)<7 &&
-        ML_WORD(config+0x5c)==ML_STOCK_MS && !ML_BYTE(parent+0x64) &&
-        !ML_BYTE(parent+0x58) && ML_WORD(parent+0x5c)==ML_STOCK_MS) {
-        z62_u32 duration=movie_limit_capacity(0xc296e658u);
+        !ML_BYTE(parent+0x64) && !ML_BYTE(parent+0x58) &&
+        ML_WORD(config+0x5c)==ML_WORD(parent+0x5c)) {
+        z62_u32 duration=movie_limit_capacity(0xc296e658u,ML_WORD(config+0x5c));
         z62_u32 apply=duration>ML_STOCK_MS;
 #if Z62_RAW12_VIDEO
-        if (movie_limit_raw_enabled() && duration) apply=1;
+        if (duration && movie_limit_raw_enabled()) apply=1;
 #endif
         if (apply) {
             if (duration>ML_STOCK_MS) extended=duration;
@@ -227,11 +255,12 @@ static void movie_limit_ui(z62_u32 events)
     z62_u32 changed=0;
     for (z62_u32 i=0;i<2;++i) {
         z62_u32 config=configs[i];
-        if (ML_WORD(config+0xd0)!=ML_STOCK_MS) continue;
-        z62_u32 duration=movie_limit_capacity(config);
+        z62_u32 current=ML_WORD(config+0xd0);
+        z62_u32 duration=movie_limit_capacity(config,current);
+        if (duration==current) continue;
         if (duration<=ML_STOCK_MS) {
 #if Z62_RAW12_VIDEO
-            if (!movie_limit_raw_enabled() || !duration) continue;
+            if (!duration || !movie_limit_raw_enabled()) continue;
 #else
             continue;
 #endif

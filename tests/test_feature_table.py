@@ -109,6 +109,39 @@ class FeatureTableTests(unittest.TestCase):
         self.assertTrue(feature_table.validate_configuration(
             features(grid=True, grid_direct_test=True, grid_direct_off=True, grid_probe=True)))
 
+    def test_uhd_slot_sizes_are_exclusive(self):
+        values = dict(raw12_video=True, raw12_video_direct_source=True,
+                      raw12_video_large_slots=True, raw12_video_class_pool=True)
+        for flag in ('raw12_video_uhd_9mb', 'raw12_video_uhd_10mb'):
+            self.assertFalse(feature_table.validate_configuration({**values, flag: True}))
+        self.assertTrue(feature_table.validate_configuration(
+            dict(values, raw12_video_uhd_9mb=True, raw12_video_uhd_10mb=True)))
+
+    def test_standby_file_probe_is_removed(self):
+        self.assertNotIn('--raw12-video-cfb-warmup-probe', feature_table.FEATURE_BY_FLAG)
+        self.assertNotIn('--raw12-video-uhd-9mb-probe', feature_table.FEATURE_BY_FLAG)
+
+    def test_uhd_two_slot_probe_is_opt_in(self):
+        flag = 'raw12_video_uhd_two_slot_probe'
+        for name in ('nightly', 'release'):
+            self.assertNotIn(flag, feature_table.resolve_features({'profile': name}))
+        self.assertTrue(feature_table.validate_configuration({flag: True}))
+        values = dict(profile='release', raw12_video_large_slots=True, raw12_video_class_pool=True)
+        values[flag] = True
+        self.assertFalse(feature_table.validate_configuration(values))
+        self.assertTrue(feature_table.validate_configuration(dict(values, raw12_video_write_bench=True)))
+
+    def test_class45_probe_requires_two_slot_diagnostics(self):
+        flag = 'raw12_video_uhd_class45_probe'
+        for profile in ('nightly', 'release'):
+            self.assertNotIn(flag, feature_table.resolve_features(dict(profile=profile)))
+        self.assertTrue(feature_table.validate_configuration({flag: True}))
+        values = dict(profile='release', raw12_video_large_slots=True, raw12_video_class_pool=True)
+        values[flag] = True
+        self.assertIn('raw12_video_uhd_two_slot_probe', feature_table.resolve_features(values))
+        self.assertFalse(feature_table.validate_configuration(values))
+        self.assertTrue(feature_table.validate_configuration(dict(values, raw12_video_write_bench=True)))
+
     def test_profiles_are_valid_and_resolve_features(self):
         feature_table.validate_profiles()
         self.assertIn('nightly', feature_table.PROFILES)
@@ -118,8 +151,24 @@ class FeatureTableTests(unittest.TestCase):
         for active in (nightly, release):
             self.assertTrue(active <= set(feature_table.FEATURE_BY_KEY))
             self.assertIn('raw12_video', active)
+            self.assertIn('raw12_video_direct_source', active)
+            self.assertIn('raw12_video_uhd_9mb', active)
+            self.assertNotIn('raw12_video_uhd_10mb', active)
+            self.assertNotIn('raw12_video_tear_probe', active)
+            self.assertNotIn('raw12_video_pool_probe', active)
             self.assertIn('portrait', active)
             self.assertIn('waveform', active)
+        self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_direct_source'].experimental)
+        self.assertFalse(feature_table.FEATURE_BY_KEY['raw12_video_uhd_9mb'].experimental)
+        self.assertTrue(feature_table.FEATURE_BY_KEY['raw12_video_uhd_10mb'].experimental)
+        for profile in ('nightly', 'release'):
+            cfg = dict(profile=profile, raw12_video_large_slots=True, raw12_video_class_pool=True)
+            self.assertFalse(feature_table.validate_configuration(cfg))
+            self.assertTrue(feature_table.validate_configuration(dict(cfg, raw12_video_large_slots=False)))
+            self.assertTrue(feature_table.validate_configuration(dict(cfg, raw12_video_class_pool=False)))
+        self.assertIn('raw12_video_startup_probe', nightly)
+        self.assertNotIn('raw12_video_startup_probe', release)
+        self.assertTrue(feature_table.validate_configuration(dict(raw12_video_startup_probe=True)))
         self.assertIn('opengate', nightly)
         self.assertIn('opengate_mov', nightly)
         self.assertNotIn('opengate', release)
@@ -187,6 +236,18 @@ class FeatureTableTests(unittest.TestCase):
             dict(menu_sdk_test=True),
             dict(portrait_popup_diag=True, raw12_video=True),
             dict(raw_menu_test=True, raw12_video=True),
+            dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_direct_source=True),
+            dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_source_trace=True),
+            dict(raw12_video=True, raw12_video_tear_probe=True, raw12_video_source_trace=True,
+                 raw12_video_direct_source=True, raw12_video_write_bench=True),
+            dict(raw12_video=True, raw12_video_uhd_9mb=True),
+            dict(raw12_video=True, raw12_video_uhd_10mb=True),
+            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True,
+                 raw12_video_large_slots=False),
+            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True,
+                 raw12_video_class_pool=False),
+            dict(raw12_video_direct_source=True, raw12_video_10bit=True),
+            dict(raw12_video_direct_source=True, raw12_video_no_preview_ring=True),
             dict(raw_menu_test=True, menu_page_diag=True),
         ]
         for values in invalid:
@@ -201,6 +262,10 @@ class FeatureTableTests(unittest.TestCase):
             dict(raw12_hook_core=2, raw12_video=True),
             dict(raw12_hook_priority=8, write_zrv_bench=True),
             dict(raw12_video_hplus_table=True, raw12_video=True, raw12_video_mxic_test=True),
+            dict(raw12_video=True, raw12_video_direct_source=True, raw12_video_uhd_10mb=True),
+            dict(raw12_video=True, raw12_video_direct_source=True,
+                 raw12_video_source_trace=True, raw12_video_tear_probe=True),
+            dict(raw12_video_direct_source=True, raw12_video=True),
             dict(portrait=True, portrait_draw_hook=True),
             dict(menu_sdk_test=True, no_module_config=True),
             dict(opengate_mov=True, raw12_video=True, opengate=True),

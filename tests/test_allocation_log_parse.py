@@ -31,10 +31,11 @@ class AllocationLogParseTest(unittest.TestCase):
         self.assertEqual(allocation['pool'], 48)
         self.assertEqual(allocation['requested_bytes'], 13103103)
 
-    def test_class_63_and_rejects_out_of_range(self):
-        data = struct.pack('<I', 1) + ALLOC_RECORD.pack(2 | ((0x80 | 63) << 8), 1, 2, 3)
-        self.assertEqual(read_allocations(data, 0)[0]['pool'], 63)
-        for bad in (0x80 | 64, 2, 0xff):
+    def test_class_82_and_rejects_out_of_range(self):
+        for cls in (63, 80, 82):
+            data = struct.pack('<I', 1) + ALLOC_RECORD.pack(2 | ((0x80 | cls) << 8), 1, 2, 3)
+            self.assertEqual(read_allocations(data, 0)[0]['pool'], cls)
+        for bad in (0x80 | 83, 2, 0xff):
             data = struct.pack('<I', 1) + ALLOC_RECORD.pack(2 | (bad << 8), 1, 2, 3)
             with self.assertRaises(ValueError):
                 read_allocations(data, 0)
