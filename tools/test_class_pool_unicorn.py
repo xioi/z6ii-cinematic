@@ -39,7 +39,7 @@ SYMBOLS = ('rv_class_try_allocate', 'rv_allocate_slot', 'rv_free_slot_buffer',
            'rv_alloc_log', 'rv_alloc_count', 'rv_frame_bytes', 'rv_preview_slots',
            'rv_class_tokens', 'rv_large_allocate_slots', 'rv_large_release',
            'rv_arena_count', 'rv_arena_tokens', 'rv_slot_carved', 'rv_input', 'rv_output')
-OPTIONAL_SYMBOLS = ('rv_pcm_start', 'rv_pcm_owner', 'rv_tear_scan', 'rv_source_hash_parts', 'raw12_hook_frames', 'rv_uhd_allocate_10mb', 'rv_capacity', 'rv_fill_job',
+OPTIONAL_SYMBOLS = ('rv_pcm_start', 'rv_pcm_owner', 'rv_tear_scan', 'rv_source_hash_parts', 'raw12_hook_frames', 'rv_uhd_allocate_dynamic', 'rv_capacity', 'rv_fill_job',
                     'rv_callback', 'rv_source_hash', 'rv_direct_source', 'rv_direct_hash',
                     'rv_state', 'rv_desc', 'rv_length', 'rv_crop_x', 'rv_crop_y', 'rv_height',
                     'raw12_single_pitch', 'rv_start_tick', 'rv_slot_ready_wait',
@@ -55,6 +55,15 @@ class Harness:
         if 'rv_alloc_log' not in symbols:
             raise ValueError('Allocation tests require a module built with --raw12-video-source-trace')
         config = metadata.get('configuration', {})
+        # Older 10 MB binaries used the payload size in the allocator's name.
+        if 'rv_uhd_allocate_10mb' in symbols:
+            symbols.setdefault('rv_uhd_allocate_dynamic', symbols['rv_uhd_allocate_10mb'])
+        self.payload_bytes = UHD_PAYLOAD_BYTES
+        if config.get('raw12_video_uhd_9mb_probe'):
+            self.payload_bytes = 9_000_000
+            check('rv_uhd_allocate_dynamic' in symbols and 'rv_start_writes' in symbols,
+                  '9 MB probe missing dynamic allocation or startup trace')
+            check(not any('warm' in name for name in symbols), 'unexpected warmup in 9 MB probe')
         self.two_slot_probe = config.get('raw12_video_uhd_two_slot_probe', False)
         self.class45_probe = config.get('raw12_video_uhd_class45_probe', False)
         self.image_end = MODULE_BASE + metadata['image_bytes']
@@ -311,7 +320,7 @@ def check_class45_probe(module_path):
         h.add_sim_class(45, base, 2 * block, size, mode=0, units=units)
         if overlap:
             h.write32(h.sym['rv_preview_slots'], base + block)
-        count = h.call('rv_uhd_allocate_10mb', [64])
+        count = h.call('rv_uhd_allocate_dynamic', [64])
         check(count == expected, 'Class 45 isolation or rollback failed')
         check(h.read32(h.sym['rv_arena_count']) == count, 'partial Class 45 lease retained')
         check(not h.pool_calls and h.class_queries == [(45, request)] * (2 if units else 1),
@@ -344,7 +353,7 @@ def check_two_slot_probe(module_path):
                                 (14_978_120, threshold - 1, 0), (request, 4 * request, 0)):
         h = uhd_harness(module_path, pool1)
         h.pool_limits[0] = pool0
-        check(h.call('rv_uhd_allocate_10mb', [64]) == count, 'unexpected probe slot count')
+        check(h.call('rv_uhd_allocate_dynamic', [64]) == count, 'unexpected probe slot count')
         check(not h.class_queries and not h.class_allocs, 'probe accessed a class pool')
         allocations = [call for call in h.pool_calls if call[0] == 'alloc']
         check(h.read32(h.sym['rv_arena_count']) == count, 'partial allocation retained')
@@ -360,14 +369,18 @@ def check_two_slot_probe(module_path):
         check(sum(c[0] == 'release' for c in h.pool_calls) == len(allocations), 'leaked probe slot')
 
 
-def check_uhd_10mb(module_path):
-    size = (UHD_PAYLOAD_BYTES + 64 + 4095) & ~4095
+def check_uhd_dynamic(module_path, payload_bytes):
+    size = (payload_bytes + 64 + 4095) & ~4095
     request = size + 4095
     pcm_bytes = 4 * 48000 * 5 + 208896 + 4095
     reserve = pcm_bytes + (2 << 20) + 4096
     # V028: two 10 MB requests fit pool 1, but the second starved PCM.
-    for pool1, blocks74, expected in ((0, 0, 4), (22_183_808, 0, 5),
-                                      (22_183_808, 152, 5), (22_196_104, 153, 6),
+    blocks = (request + 65535) // 65536
+    no_class74 = 6 if payload_bytes == 9_000_000 else 5
+    v028_slots = no_class74 + 1
+    for pool1, blocks74, expected in ((0, 0, 4), (22_183_808, 0, no_class74),
+                                      (22_183_808, blocks - 1, no_class74),
+                                      (22_196_104, 153, v028_slots),
                                       (2 * request + reserve - 1, 153, 6),
                                       (2 * request + reserve, 153, 7),
                                       (4 * request + reserve, 0, 8)):
@@ -375,21 +388,21 @@ def check_uhd_10mb(module_path):
         if blocks74:
             h.pool_limits[0] = 14_978_120
             h.add_sim_class(74, 0xd3ccb400, 12_582_912, 65_536, mode=1, units=blocks74)
-        check(h.call('rv_uhd_allocate_10mb', [64]) == expected, 'wrong 10 MB slot count')
+        check(h.call('rv_uhd_allocate_dynamic', [64]) == expected, f'wrong slot count for {payload_bytes} bytes')
         outputs = sorted(h.read32(h.sym['rv_output'] + i * 4) for i in range(expected))
         check(all(ptr and ptr % 4096 == 64 for ptr in outputs), 'misaligned output')
         check(all(b - a >= size for a, b in zip(outputs, outputs[1:])), 'overlapping slots')
         check(all(h.read32(h.sym['rv_input'] + i * 4) == 0 for i in range(expected)),
-              '10 MB mode allocated private inputs')
+              'dynamic UHD allocated private inputs')
         check(all(call[2] == request for call in h.pool_calls if call[0] == 'alloc'),
               'unexpected generic request')
-        h.write32(h.sym['rv_capacity'], UHD_PAYLOAD_BYTES)
+        h.write32(h.sym['rv_capacity'], payload_bytes)
         h.call('rv_fill_job', [0, 0x82c00000])
-        check(h.read32(h.sym['rv_desc'] + 8 * 4) == UHD_PAYLOAD_BYTES, 'wrong NEF limit')
+        check(h.read32(h.sym['rv_desc'] + 8 * 4) == payload_bytes, 'wrong NEF limit')
         check(h.read32(h.sym['rv_desc'] + 18 * 4) == h.read32(h.sym['rv_output']),
               'wrong NEF destination')
         h.call('rv_large_release', [])
-        used74 = int(blocks74 >= 153)
+        used74 = int(blocks74 >= blocks)
         check(sum(cls == 74 for _, cls in h.class_frees) == used74, 'wrong class-74 release count')
         check(sum(c[0] == 'release' for c in h.pool_calls) == expected - 3 - used74,
               'generic output leak')
@@ -398,7 +411,7 @@ def check_uhd_10mb(module_path):
     h = uhd_harness(module_path, 22_196_104)
     h.pool_limits[0] = 14_978_120
     h.add_sim_class(74, 0xd3ccb400, 12_582_912, 65_536, mode=1, units=153)
-    check(h.call('rv_uhd_allocate_10mb', [64]) == 6, 'V028 slot count')
+    check(h.call('rv_uhd_allocate_dynamic', [64]) == v028_slots, 'V028 slot count')
     h.uc.mem_map(h.pool_alloc_next, (pcm_bytes + 4095) & ~4095)
     h.call('rv_pcm_start', [])
     check(h.read32(h.sym['rv_pcm_owner']) != 0, 'V028 PCM allocation failed')
@@ -406,7 +419,7 @@ def check_uhd_10mb(module_path):
     h = Harness(module_path)
     h.generic_available = False
     h.add_sim_class(45, 0xbb97d000, 16588800, 16588800, mode=0, units=1)
-    check(h.call('rv_uhd_allocate_10mb', [64]) == 0, 'single slot accepted')
+    check(h.call('rv_uhd_allocate_dynamic', [64]) == 0, 'single slot accepted')
     check(len(h.class_frees) == 1 and not h.read32(h.sym['rv_arena_count']), 'partial leak')
 
 
@@ -713,9 +726,9 @@ def run_tests(module_path):
             check_class45_probe(module_path)
         elif h.two_slot_probe:
             check_two_slot_probe(module_path)
-        elif 'rv_uhd_allocate_10mb' in h.sym:
-            check_uhd_10mb(module_path)
-        capacity = UHD_PAYLOAD_BYTES if 'rv_uhd_allocate_10mb' in h.sym else 6064 * 2160
+        elif 'rv_uhd_allocate_dynamic' in h.sym:
+            check_uhd_dynamic(module_path, h.payload_bytes)
+        capacity = h.payload_bytes if 'rv_uhd_allocate_dynamic' in h.sym else 6064 * 2160
         h.write32(h.sym['rv_capacity'], capacity)
         source = HEAP_BASE + 0x600000
         for i in range(2048):

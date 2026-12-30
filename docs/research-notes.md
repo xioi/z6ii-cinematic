@@ -2904,3 +2904,10 @@ V5 将焦距变化限制为每 50 ms 一次，实机仍观察到数字和 mm 一
 - 0x104d66ba 取得的 64 位长度放在文件对象 +0x18，0x104d6926 经 0x105c1794 读取并调用 0x104d65bc 转换状态。沿用同固件 host 约定，只有只读打开返回 0x043a0084 才尝试创建，遇其他异常停止。写入 4096 B 页含 ZCW1、启动计时器采样及编号，随后 2 MiB 全零。成功关闭后回读首 512 B，长度、标记、计时和编号均匹配，读句柄正常关闭且仍待机才删除。无跨启动清理。存在性查询、创建、校验和删除不是原子操作，需避免并发改动这些路径。
 - MXD1 字 507–510 增加 RCD1、清理状态、删除返回值和清理耗时。RCW1 总时间包含清理。旧 V034 复读仍为 151 帧，没有清理字段。真机需检查 `stream.startup_writes.cfb_warmup.cleanup`、实际目录及首块延迟，确认释放文件后预写效果仍在。
 - `python3 z62_extensions/tools/build.py --profile release --raw12-video-startup-probe --raw12-video-cfb-warmup-probe --output artifacts/cfb-cleanup/probe/Z62APP.BIN --force`，SHA-256 `c75a0987462d3ef828a53e06f97c6ba0dc1838d686d4f66d5f5d1f3812e83ae6`。47 项单测、13 种构建通过。Unicorn 2.1.4 的 `tools/test_startup_writes_unicorn.py` 模拟已有文件、错误查询、短写、读回不一致、删除失败、删除后路径仍在及录像抢先开始等情况。另运行内存池和时长测试，四份非预写对照二进制与前次一致。模拟替代了原厂文件操作，自动清理及其对首录的影响仍待真机验证。
+
+### 4K 30p CFexpress 9 MB 动态槽无预写对照（Z6II C 1.70，真机待测）
+
+- `python3 z62_extensions/tools/build.py --profile release --raw12-video-startup-probe --raw12-video-uhd-9mb-probe --output artifacts/cfb-9mb-cold/probe/Z62APP.BIN --force`。96,508 B，SHA-256 `7c7878392698def61f1c866fa57d2001e77f0b94c45e37fbe7c86534f50c250d`。清单中的 `raw12_video_uhd_10mb` 表示沿用 release 动态分配路径，`raw12_video_uhd_9mb_probe` 将分配和编码净载荷同时覆盖为 9,000,000 B。预写开关为 false，符号表无预写函数或状态，不创建或清理 Z62W 文件。
+- `artifacts/cfb-9mb-cold/cold/Z62APP.BIN` 与 V032 的 10 MB 计时版逐字节一致。用 `cmp -l` 和 Capstone 5.0.7 Thumb 反汇编对照 cold 与 probe。除模块偏移 32 的 CRC32 外，仅文件偏移 1242 和 40480 起的两组 movw/movt 立即数变化，分别从 10,004,095 和 10,000,000 改为 9,004,095 和 9,000,000。64 B 前缀时含对齐余量单次申请 9,007,103 B。
+- Python 3.13.5，Unicorn 2.1.4。使用 `tools/test_class_pool_unicorn.py` 回放 V028 池预算，保留 PCM 预留条件下 9 MB 取得七槽、10 MB 取得六槽。检查分配边界、对齐及重叠、PCM 分配、NEF 描述符和释放。另运行 `tools/test_startup_writes_unicorn.py` 和 `tools/test_movie_duration_unicorn.py`。48 项单测、14 种构建通过。release、nightly、Class 45、10 MB 无预写计时版及自动清理版与之前产物一致。
+- 对照目标是观察没有待机文件写入时减小槽容量是否改变首块延迟和阻塞。模拟无法验证真实槽数、首录表现或编码器的越界停写。仅插 CFB 冷启动，保持 V032 设置，保留首段和第二段 ZRV/RST，比较实际槽数、首帧写入、首个 2 MiB 分块、阻塞与超限记录。

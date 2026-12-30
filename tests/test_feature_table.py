@@ -121,6 +121,19 @@ class FeatureTableTests(unittest.TestCase):
         for conflict in ('uhd_two_slot_probe', 'uhd_class45_probe', 'pool_probe', 'write_bench', 'standby_test'):
             self.assertTrue(feature_table.validate_configuration({**values, 'raw12_video_' + conflict: True}))
 
+    def test_uhd_9mb_probe_is_cold_and_opt_in(self):
+        flag = 'raw12_video_uhd_9mb_probe'
+        for profile in ('nightly', 'release'):
+            self.assertNotIn(flag, feature_table.resolve_features({'profile': profile}))
+        values = dict(profile='release', raw12_video_large_slots=True, raw12_video_class_pool=True)
+        values[flag] = True
+        self.assertTrue(feature_table.validate_configuration(values))
+        values['raw12_video_startup_probe'] = True
+        self.assertFalse(feature_table.validate_configuration(values))
+        for conflict in ('cfb_warmup_probe', 'uhd_two_slot_probe', 'uhd_class45_probe',
+                         'pool_probe', 'write_bench', 'standby_test'):
+            self.assertTrue(feature_table.validate_configuration({**values, 'raw12_video_' + conflict: True}))
+
     def test_uhd_two_slot_probe_is_opt_in(self):
         flag = 'raw12_video_uhd_two_slot_probe'
         for name in ('nightly', 'release'):

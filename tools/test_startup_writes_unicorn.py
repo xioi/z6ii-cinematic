@@ -244,7 +244,7 @@ def check_checkpoint(path):
     h.set_video()
     if h.class45_probe:
         h.add_sim_class(45, 0xbb97d000, 33_177_600, 16_588_800, mode=0, units=2)
-        if h.call('rv_uhd_allocate_10mb', [64]) != 2:
+        if h.call('rv_uhd_allocate_dynamic', [64]) != 2:
             raise AssertionError('Class 45 allocation failed before checkpoint')
     h.write32(h.sym['rv_active_slots'], 2)
     h.write32(h.sym['rv_capacity'], 10_000_000)

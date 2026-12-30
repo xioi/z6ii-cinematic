@@ -47,7 +47,11 @@ static z62_u32 rv_gap_write_pages;
 #define RV_UHD_SLOTS 4
 #define RV_UHD_MIN_SLOTS 2
 #if Z62_RAW12_VIDEO_UHD_10MB
+#if Z62_RAW12_VIDEO_UHD_9MB_PROBE
+#define RV_UHD_PAYLOAD_BYTES 9000000u
+#else
 #define RV_UHD_PAYLOAD_BYTES 10000000u
+#endif
 #define RV_UHD_TARGET_SLOTS 8u
 #endif
 #define RV_FILE_MAGIC 0x3153525au
@@ -719,7 +723,7 @@ static __attribute__((used,noinline)) z62_u32 rv_large_allocate_slots(
 #if Z62_RAW12_VIDEO_AUDIO
 static inline z62_u32 rv_pcm_pool_budget(void);
 #endif
-static __attribute__((used,noinline)) z62_u32 rv_uhd_allocate_10mb(z62_u32 prefix)
+static __attribute__((used,noinline)) z62_u32 rv_uhd_allocate_dynamic(z62_u32 prefix)
 {
     const z62_u32 size=(RV_UHD_PAYLOAD_BYTES+prefix+RV_PAGE_BYTES-1u)&~(RV_PAGE_BYTES-1u);
     /* PCM is allocated after the video slots. Leave its full budget plus
@@ -2385,8 +2389,8 @@ static z62_u32 rv_start(void)
     rv_output_pitch=rv_input_pitch;
     rv_capacity=rv_output_pitch*rv_height;
 #if Z62_RAW12_VIDEO_UHD_10MB
-    const z62_u32 use_10mb=rv_direct_uhd && rv_width==3840u && rv_height==2160u;
-    if(use_10mb) rv_capacity=RV_UHD_PAYLOAD_BYTES;
+    const z62_u32 use_dynamic_uhd=rv_direct_uhd && rv_width==3840u && rv_height==2160u;
+    if(use_dynamic_uhd) rv_capacity=RV_UHD_PAYLOAD_BYTES;
 #endif
     rv_frame_bytes=raw12_single_frame_bytes;
     rv_slot_input_bytes=rv_input_pitch*rv_height;
@@ -2442,8 +2446,8 @@ static z62_u32 rv_start(void)
     if(rv_direct_uhd) arena_input_bytes=0;
 #endif
 #if Z62_RAW12_VIDEO_UHD_10MB
-    if(use_10mb) {
-        large_slots=rv_uhd_allocate_10mb(output_prefix);
+    if(use_dynamic_uhd) {
+        large_slots=rv_uhd_allocate_dynamic(output_prefix);
         if(!large_slots) {
             rv_start_alloc_failure=3u;
             rv_release();
@@ -2584,7 +2588,7 @@ static z62_u32 rv_start(void)
     }
     rv_diag_header_done=RH_WORD(RV_TICK);
 #if Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE
-    if(use_10mb && rv_open_volume==1u) rv_start_diag_write(0u);
+    if(use_dynamic_uhd && rv_open_volume==1u) rv_start_diag_write(0u);
 #endif
     __atomic_store_n(&rv_open,1,__ATOMIC_RELEASE);
     return 0;

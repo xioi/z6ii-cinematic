@@ -104,6 +104,8 @@ def main():
                         help='accept RAW frames when the preview frontend advances up to two slots during capture if the source samples stay unchanged')
     parser.add_argument('--raw12-video-tear-probe', action='store_true',
                         help='TEST: report nine sampled regions for direct UHD tearing inspection')
+    parser.add_argument('--raw12-video-uhd-9mb-probe', action='store_true',
+                        help='TEST: override dynamic UHD outputs to 9,000,000 bytes without standby writes')
     parser.add_argument('--raw12-video-uhd-class45-probe', action='store_true',
                         help='TEST: run the UHD two-slot probe with two Class 45 leases and no fallback')
     parser.add_argument('--raw12-video-uhd-two-slot-probe', action='store_true',
@@ -247,6 +249,7 @@ def main():
                          raw12_video_tear_probe=args.raw12_video_tear_probe,
                          raw12_video_uhd_class45_probe=args.raw12_video_uhd_class45_probe,
                          raw12_video_uhd_two_slot_probe=args.raw12_video_uhd_two_slot_probe,
+                         raw12_video_uhd_9mb_probe=args.raw12_video_uhd_9mb_probe,
                          raw12_video_uhd_10mb=args.raw12_video_uhd_10mb,
                          raw12_video_advance2=args.raw12_video_advance2,
                          raw12_video_pool_probe=args.raw12_video_pool_probe,
@@ -324,6 +327,7 @@ def main():
                f'Z62_RAW12_VIDEO_TEAR_PROBE={int(args.raw12_video_tear_probe)}',
                f'Z62_RAW12_VIDEO_UHD_CLASS45_PROBE={int(args.raw12_video_uhd_class45_probe)}',
                f'Z62_RAW12_VIDEO_UHD_TWO_SLOT_PROBE={int(args.raw12_video_uhd_two_slot_probe)}',
+               f'Z62_RAW12_VIDEO_UHD_9MB_PROBE={int(args.raw12_video_uhd_9mb_probe)}',
                f'Z62_RAW12_VIDEO_UHD_10MB={int(args.raw12_video_uhd_10mb)}',
                f'Z62_RAW12_VIDEO_DIRECT_SOURCE={int(args.raw12_video_direct_source)}',
                f'Z62_RAW12_VIDEO_POOL_PROBE={int(args.raw12_video_pool_probe)}',
